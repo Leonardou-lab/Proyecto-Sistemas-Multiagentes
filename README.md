@@ -6,3 +6,6 @@ Controlar y asignar los espacios de estacionamiento disponible en una zona de la
 Compartir tu vehículo con otras personas. Aumentando la ocupación de los vehículos, reduciría el número de vehículos en las calles.
 Tomar las rutas menos congestionadas. Quizás no más las cortas, pero las rutas con menos tráfico. Más movilidad, menos consumo, menos contaminación.
 Que permita a los semáforos coordinar sus tiempos y, así, reducir la congestión de un cruce. O, quizás, indicar en qué momento un vehículo va a cruzar una intersección y que de esta forma, el semáforo puede determinar el momento y duración de la luz verde.
+
+## Créditos
+Proyecto base: BaseProject de TC2008B (Gilberto Echeverría y Octavio Navarro), licencia MIT.
