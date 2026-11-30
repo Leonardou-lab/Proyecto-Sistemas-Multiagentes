@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node
+node_modules/
+dist/
+
+# Sistema y editores
+.DS_Store
+.vscode/
+
+# Configuración de herramientas (no se sube)
+.claude/
+CLAUDE.md
+.cursor/
