@@ -8,7 +8,7 @@
 
 import { V3 } from './3d-lib.js';
 import { type Color } from './color.js';
-import { VecXYZ } from './vecXYZ.js';
+import type { VecXYZ } from './vecXYZ.js';
 
 export class Light3D {
     id: number;
