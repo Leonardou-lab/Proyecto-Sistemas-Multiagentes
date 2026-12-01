@@ -12,6 +12,19 @@ ROAD_SYMBOLS = {">", "<", "^", "v"}
 LIGHT_SYMBOLS = {"S", "s"}
 
 
+# hacia donde se mueve un coche en cada dirección del diccionario
+DIRECTION_VECTORS: dict[str, Coord] = {
+    "Up": (0, 1),
+    "Down": (0, -1),
+    "Left": (-1, 0),
+    "Right": (1, 0),
+}
+
+
+def add(a: Coord, b: Coord) -> Coord:
+    return (a[0] + b[0], a[1] + b[1])
+
+
 @dataclass
 class CityLayout:
 
@@ -41,6 +54,7 @@ def load_layout(map_path: str | Path, dictionary_path: str | Path) -> CityLayout
     dictionary = json.loads(Path(dictionary_path).read_text(encoding="utf-8"))
     lines = [line.strip() for line in Path(map_path).read_text(encoding="utf-8").splitlines()]
     lines = [line for line in lines if line]
+    
 
     height = len(lines)
     width = len(lines[0])
@@ -63,5 +77,42 @@ def load_layout(map_path: str | Path, dictionary_path: str | Path) -> CityLayout
                 layout.destinations.add(cell)
             else:
                 raise ValueError(f"símbolo desconocido {symbol!r} en fila {r}, columna {c}")
+            
 
+        _infer_light_directions(layout)
     return layout
+
+
+
+#Un semáforo ocupa una celda de calle, pero el mapa no dice su sentido.
+def _infer_light_directions(layout: CityLayout) -> None:
+    
+    pending = set(layout.lights)
+    while pending:
+        resolved: dict[Coord, str] = {}
+        for light in pending:
+            direction = _direction_from_neighbors(light, layout.roads) #Se repite hasta resolver semáforos encadenados 
+
+            if direction is not None:
+                resolved[light] = direction
+        if not resolved:
+
+            raise ValueError(f"No se pudo deducir el sentido de los semáforos {sorted(pending)}")
+        
+        layout.roads.update(resolved)
+        pending -= set(resolved)
+
+
+
+def _direction_from_neighbors(light: Coord, roads: dict[Coord, str]) -> str | None:
+    # una calle que entra al semáforo: la celda de atrás apunta hacia él.
+    for direction, vector in DIRECTION_VECTORS.items():
+        behind = (light[0] - vector[0], light[1] - vector[1])
+        if roads.get(behind) == direction:
+            return direction
+    # una calle que sale del semáforo: la celda de enfrente sigue en el mismo sentido.
+    for direction, vector in DIRECTION_VECTORS.items():
+        ahead = add(light, vector)
+        if roads.get(ahead) == direction:
+            return direction
+    return None
