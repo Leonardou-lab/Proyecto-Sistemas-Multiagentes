@@ -2,7 +2,7 @@
 import unittest
 import warnings
 
-from traffic_base.agent import Car, Destination, Obstacle, Road, Traffic_Light
+from traffic_base.agent import Car, Destination, LightState, Obstacle, Road, TrafficLight
 from traffic_base.city_map import build_road_graph, crossing_cells
 from traffic_base.model import CityModel
 
@@ -21,7 +21,7 @@ class CityModelTest(unittest.TestCase):
             self.assertEqual(len(cell.agents), 1, f"celda {coord}")
             agent = cell.agents[0]
             if coord in layout.lights:
-                self.assertIsInstance(agent, Traffic_Light, f"celda {coord}")
+                self.assertIsInstance(agent, TrafficLight, f"celda {coord}")
             elif coord in layout.roads:
                 self.assertIsInstance(agent, Road, f"celda {coord}")
                 self.assertEqual(agent.direction, layout.roads[coord], f"celda {coord}")
@@ -35,15 +35,15 @@ class CityModelTest(unittest.TestCase):
         layout = self.model.layout
         for coord, symbol in layout.lights.items():
             light = self.model.light_at(coord)
-            self.assertEqual(light.state, symbol == "s", f"semaforo {coord}")
-            self.assertEqual(light.timeToChange, layout.light_times[symbol], f"semaforo {coord}")
+            self.assertEqual(light.state == LightState.GREEN, symbol == "s", f"semaforo {coord}")
+            self.assertEqual(self.model.groups[light.group_id].green_steps, layout.light_times[symbol], f"semaforo {coord}")
 
     def test_light_at_finds_the_light_of_each_cell(self):
         model = self.model
         self.assertEqual(len(model.traffic_lights), len(model.layout.lights))
         for coord in model.layout.lights:
             light = model.light_at(coord)
-            self.assertIsInstance(light, Traffic_Light)
+            self.assertIsInstance(light, TrafficLight)
             self.assertEqual(light.cell.coordinate, coord)
         #en una calle sin semaforo no debe encontrar nada
         road = next(c for c in model.layout.roads if c not in model.layout.lights)

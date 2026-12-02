@@ -1,4 +1,11 @@
+from dataclasses import dataclass
+from enum import Enum
+
+from mesa import Agent
 from mesa.discrete_space import CellAgent, FixedAgent
+
+# steps que dura el amarillo
+YELLOW_STEPS = 2
 
 class Car(CellAgent):
     """
@@ -20,30 +27,111 @@ class Car(CellAgent):
         """
         pass
 
-class Traffic_Light(FixedAgent):
+class LightState(str, Enum):
+    """Colores del semaforo. Hereda de str para poder mandarlo directo en el JSON."""
+    GREEN = "green"
+    YELLOW = "yellow"
+    RED = "red"
+
+class TrafficLight(FixedAgent):
     """
-    Traffic light. Where the traffic lights are in the grid.
+    Semaforo de una celda. No decide su color, se lo pone el controlador del cruce.
     """
-    def __init__(self, model, cell, state = False, timeToChange = 10):
+    def __init__(self, model, cell, direction: str, symbol: str, group_id: int):
         """
-        Creates a new Traffic light.
         Args:
             model: Model reference for the agent
             cell: The initial position of the agent
-            state: Whether the traffic light is green or red
-            timeToChange: After how many step should the traffic light change color 
+            direction: sentido de la calle (Up, Down, Left o Right)
+            symbol: "s" o "S", como viene en el mapa
+            group_id: grupo al que pertenece
         """
         super().__init__(model)
         self.cell = cell
-        self.state = state
-        self.timeToChange = timeToChange
+        self.direction = direction
+        self.symbol = symbol
+        self.group_id = group_id
+        self.state = LightState.RED
 
-    def step(self):
-        """ 
-        To change the state (green or red) of the traffic light in case you consider the time to change of each traffic light.
-        """
-        if self.model.steps % self.timeToChange == 0:
-            self.state = not self.state
+@dataclass
+class LightGroup:
+    """
+    Semaforos pegados que controlan la misma entrada al cruce (por ejemplo los dos
+    carriles de "SS"). Siempre tienen el mismo color.
+    """
+    group_id: int
+    lights: list[TrafficLight]
+    green_steps: int    # lo que dura el verde, s = 7 y S = 15
+
+    @property
+    def direction(self) -> str:
+        return self.lights[0].direction
+
+    @property
+    def state(self) -> LightState:
+        return self.lights[0].state
+
+    def set_state(self, state: LightState) -> None:
+        for light in self.lights:
+            light.state = state
+
+class IntersectionController(Agent):
+    """
+    Controla los semaforos de un cruce. Los separa en dos fases: horizontal
+    (Left y Right) y vertical (Up y Down). Solo una puede estar en verde o
+    amarillo, la otra siempre esta en rojo.
+    """
+    def __init__(self, model, groups: list[LightGroup]):
+        super().__init__(model)
+        self.groups = groups
+        self.phases = self._build_phases(groups)
+        self.current = self._initial_phase()    # la fase que esta abierta
+        self.yellow = False
+        self.timer = 0                          # steps desde el ultimo cambio
+        self._apply()
+
+    @staticmethod
+    def _build_phases(groups: list[LightGroup]) -> list[list[LightGroup]]:
+        horizontal = [group for group in groups if group.direction in ("Left", "Right")]
+        vertical = [group for group in groups if group.direction in ("Up", "Down")]
+        # si el cruce solo tiene un eje queda una sola fase
+        return [phase for phase in (horizontal, vertical) if phase]
+
+    def _initial_phase(self) -> int:
+        # en el mapa la s empieza en verde y la S en rojo
+        for index, phase in enumerate(self.phases):
+            if any(light.symbol == "s" for group in phase for light in group.lights):
+                return index
+        return 0
+
+    def _green_steps(self) -> int:
+        return max(group.green_steps for group in self.phases[self.current])
+
+    def _apply(self) -> None:
+        """La fase actual va en verde o amarillo y todas las demas en rojo."""
+        for index, phase in enumerate(self.phases):
+            if index != self.current:
+                state = LightState.RED
+            elif self.yellow:
+                state = LightState.YELLOW
+            else:
+                state = LightState.GREEN
+            for group in phase:
+                group.set_state(state)
+
+    def step(self) -> None:
+        self.timer += 1
+        if self.yellow:
+            # termino el amarillo, le toca a la otra fase
+            if self.timer >= YELLOW_STEPS:
+                self.yellow = False
+                self.current = (self.current + 1) % len(self.phases)
+                self.timer = 0
+        elif self.timer >= self._green_steps():
+            # termino el verde, pasa a amarillo
+            self.yellow = True
+            self.timer = 0
+        self._apply()
 
 class Destination(FixedAgent):
     """

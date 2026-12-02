@@ -3,7 +3,7 @@ from mesa.discrete_space import OrthogonalMooreGrid
 from .agent import *
 from pathlib import Path
 
-from .city_map import Coord, build_road_graph, crossing_cells, load_layout
+from .city_map import Coord, build_road_graph, crossing_cells, intersections, light_groups, load_layout
 
 #los archivos de la ciudad se buscan desde este archivo, asi funciona aunque se corra desde otra carpeta
 CITY_FILES = Path(__file__).resolve().parent.parent / "city_files"
@@ -33,7 +33,10 @@ class CityModel(Model):
         self.num_agents = N
         self.traffic_lights = []
         #el semaforo de cada celda, para encontrarlo sin recorrer la lista
-        self.lights_by_cell: dict[Coord, Traffic_Light] = {}
+        self.lights_by_cell: dict[Coord, TrafficLight] = {}
+        #grupos de semaforos y el controlador de cada cruce
+        self.groups: list[LightGroup] = []
+        self.controllers: list[IntersectionController] = []
 
         self.width = self.layout.width
         self.height = self.layout.height
@@ -66,14 +69,23 @@ class CityModel(Model):
         for coord in layout.destinations:
             Destination(self, self.grid[coord])
 
-    #un semaforo por celda, gonzalo los agrupa por cruce en g05
+    #los semaforos pegados del mismo sentido forman un grupo, y los grupos cercanos forman un cruce
     def _create_traffic_lights(self):
         layout = self.layout
-        for coord, symbol in layout.lights.items():
-            #la s minuscula empieza en verde y la mayuscula en rojo, cada uno cambia con su tiempo del diccionario
-            light = Traffic_Light(self, self.grid[coord], symbol == "s", layout.light_times[symbol])
-            self.traffic_lights.append(light)
-            self.lights_by_cell[coord] = light
+        cell_groups = light_groups(layout)
+        for group_id, cells in enumerate(cell_groups):
+            lights = []
+            for coord in cells:
+                light = TrafficLight(self, self.grid[coord], layout.roads[coord], layout.lights[coord], group_id)
+                lights.append(light)
+                self.traffic_lights.append(light)
+                self.lights_by_cell[coord] = light
+            #el verde dura lo del diccionario, la s 7 steps y la S 15
+            green_steps = max(layout.light_times[layout.lights[coord]] for coord in cells)
+            self.groups.append(LightGroup(group_id, lights, green_steps))
+        #un controlador por cruce
+        for members in intersections(cell_groups):
+            self.controllers.append(IntersectionController(self, [self.groups[i] for i in members]))
 
     def car_at(self, coord):
         return self.occupancy.get(coord)
@@ -83,4 +95,8 @@ class CityModel(Model):
 
     def step(self):
         """Advance the model by one step."""
-        self.agents.shuffle_do("step")
+        #primero cambian los semaforos, asi los coches ya ven el color nuevo en este step
+        for controller in self.controllers:
+            controller.step()
+        #despues se mueven los coches, en orden al azar
+        self.agents.select(agent_type=Car).shuffle_do("step")
