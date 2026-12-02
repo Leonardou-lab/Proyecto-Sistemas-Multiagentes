@@ -18,8 +18,9 @@ class CityModelTest(unittest.TestCase):
         #se revisa cada celda del grid, cada una debe tener un solo agente y del tipo que dice el mapa
         for cell in model.grid.all_cells:
             coord = cell.coordinate
-            self.assertEqual(len(cell.agents), 1, f"celda {coord}")
-            agent = cell.agents[0]
+            fixed = [a for a in cell.agents if not isinstance(a, Car)]
+            self.assertEqual(len(fixed), 1, f"celda {coord}")
+            agent = fixed[0]
             if coord in layout.lights:
                 self.assertIsInstance(agent, TrafficLight, f"celda {coord}")
             elif coord in layout.roads:
@@ -57,11 +58,11 @@ class CityModelTest(unittest.TestCase):
         self.assertEqual(model.crossings, crossing_cells(expected))
         self.assertTrue(model.crossings)
 
-    def test_occupancy_starts_empty_and_car_at_reads_it(self):
+    def test_car_at_reads_the_occupancy(self):
         model = CityModel(seed=1)
         corner = model.layout.spawn_points[0]
-        self.assertEqual(model.occupancy, {})
-        car = Car(model, model.grid[corner])
+        model.occupancy.pop(corner).remove()
+        car = Car(model, model.grid[corner], model.destinations[0])
         #car_at solo ve los coches que estan en occupancy, no busca en el grid
         self.assertIsNone(model.car_at(corner))
         model.occupancy[corner] = car
@@ -80,6 +81,82 @@ class CityModelTest(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             CityModel(seed=1)
+
+
+def free_corners(model):
+    for car in list(model.occupancy.values()):
+        car.remove()
+    model.occupancy.clear()
+
+
+class SpawnTest(unittest.TestCase):
+    def test_four_cars_start_at_the_corners(self):
+        model = CityModel(seed=1)
+        self.assertEqual(set(model.occupancy), set(model.layout.spawn_points))
+        self.assertEqual(model.spawned, 4)
+        self.assertTrue(model.running)
+        self.assertIsNone(model.stop_reason)
+        for coord, car in model.occupancy.items():
+            self.assertIsInstance(car, Car)
+            self.assertEqual(car.cell.coordinate, coord)
+            self.assertIn(car.destination, model.layout.destinations)
+            self.assertIn(car, model.agents)
+
+    def test_new_cars_appear_every_ten_steps(self):
+        model = CityModel(seed=1)
+        free_corners(model)
+        for _ in range(9):
+            model.step()
+        self.assertEqual(model.spawned, 4)
+        model.step()
+        self.assertEqual(model.steps, 10)
+        self.assertEqual(model.spawned, 8)
+        self.assertEqual(set(model.occupancy), set(model.layout.spawn_points))
+        self.assertTrue(model.running)
+
+    def test_spawn_interval_is_a_parameter(self):
+        model = CityModel(seed=1, spawn_interval=3)
+        free_corners(model)
+        model.step()
+        model.step()
+        self.assertEqual(model.spawned, 4)
+        model.step()
+        self.assertEqual(model.spawned, 8)
+
+    def test_only_free_corners_get_a_new_car(self):
+        model = CityModel(seed=1)
+        corner = model.layout.spawn_points[0]
+        others = {c: car for c, car in model.occupancy.items() if c != corner}
+        model.occupancy.pop(corner).remove()
+        self.assertEqual(model.spawn_cars(), 1)
+        self.assertIn(corner, model.occupancy)
+        for c, car in others.items():
+            self.assertIs(model.occupancy[c], car)
+        self.assertTrue(model.running)
+
+    def test_simulation_stops_when_no_car_can_be_added(self):
+        model = CityModel(seed=1)
+        self.assertEqual(model.spawn_cars(), 0)
+        self.assertFalse(model.running)
+        self.assertIsNotNone(model.stop_reason)
+
+    def test_heavy_traffic_eventually_stops_the_simulation(self):
+        model = CityModel(seed=1, spawn_interval=1)
+        for _ in range(1000):
+            if not model.running:
+                break
+            model.step()
+        self.assertFalse(model.running)
+        self.assertIsNotNone(model.stop_reason)
+
+    def test_destinations_are_random_but_repeat_with_the_same_seed(self):
+        def destinations(seed):
+            model = CityModel(seed=seed)
+            return [model.occupancy[c].destination for c in model.layout.spawn_points]
+
+        self.assertEqual(destinations(1), destinations(1))
+        chosen = {d for seed in range(1, 6) for d in destinations(seed)}
+        self.assertGreater(len(chosen), 1)
 
 
 if __name__ == "__main__":

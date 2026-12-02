@@ -11,7 +11,7 @@ class Car(CellAgent):
     """
     Agent that moves randomly.
     """
-    def __init__(self, model, cell):
+    def __init__(self, model, cell, destination):
         """
         Creates a new random agent.
         Args:
@@ -20,6 +20,7 @@ class Car(CellAgent):
         """
         super().__init__(model)
         self.cell = cell
+        self.destination = destination
 
     def step(self):
         """ 

@@ -21,7 +21,7 @@ class CityModel(Model):
     """
 
     #este parametro ya no se usa porque los coches van a salir de las esquinas, se queda para no romper el servidor
-    def __init__(self, N=None, seed=42):
+    def __init__(self, N=None, seed=42, spawn_interval=10):
 
         #en esta version de mesa seed ya esta deprecado, rng recibe la misma semilla
         super().__init__(rng=seed)
@@ -54,8 +54,13 @@ class CityModel(Model):
         self.crossings = crossing_cells(self.graph)
         #que coche esta en cada celda, asi saber si una celda esta ocupada es inmediato y no hay que revisar los agentes de todo el grid
         self.occupancy: dict[Coord, Car] = {}
+        self.spawn_interval = spawn_interval
+        self.destinations = sorted(self.layout.destinations)
+        self.spawned = 0
+        self.stop_reason = None
 
         self.running = True
+        self.spawn_cars()
 
     #un agente fijo por celda, las calles con su direccion, los edificios y los destinos
     def _create_environment(self):
@@ -93,6 +98,22 @@ class CityModel(Model):
     def light_at(self, coord):
         return self.lights_by_cell.get(coord)
 
+    #pone un coche en cada esquina libre con un destino al azar, regresa cuantos puso
+    def spawn_cars(self):
+        added = 0
+        for corner in self.layout.spawn_points:
+            if corner in self.occupancy:
+                continue
+            destination = self.random.choice(self.destinations)
+            car = Car(self, self.grid[corner], destination)
+            self.occupancy[corner] = car
+            self.spawned += 1
+            added += 1
+        if added == 0:
+            self.running = False
+            self.stop_reason = "Ya no se pueden agregar coches: las cuatro esquinas están ocupadas"
+        return added
+
     def step(self):
         """Advance the model by one step."""
         #primero cambian los semaforos, asi los coches ya ven el color nuevo en este step
@@ -100,3 +121,5 @@ class CityModel(Model):
             controller.step()
         #despues se mueven los coches, en orden al azar
         self.agents.select(agent_type=Car).shuffle_do("step")
+        if self.steps % self.spawn_interval == 0:
+            self.spawn_cars()
