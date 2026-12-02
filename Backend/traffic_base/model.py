@@ -3,12 +3,13 @@ from mesa.discrete_space import OrthogonalMooreGrid
 from .agent import *
 from pathlib import Path
 
-from .city_map import Coord, build_road_graph, crossing_cells, intersections, light_groups, load_layout
+from .city_map import DIRECTION_VECTORS, Coord, build_road_graph, crossing_cells, intersections, light_groups, load_layout
 
 #los archivos de la ciudad se buscan desde este archivo, asi funciona aunque se corra desde otra carpeta
 CITY_FILES = Path(__file__).resolve().parent.parent / "city_files"
 DEFAULT_MAP = CITY_FILES / "2025_base.txt"
 DEFAULT_DICTIONARY = CITY_FILES / "mapDictionary.json"
+APPROACH_LENGTH = 5
 
 
 class CityModel(Model):
@@ -21,7 +22,7 @@ class CityModel(Model):
     """
 
     #este parametro ya no se usa porque los coches van a salir de las esquinas, se queda para no romper el servidor
-    def __init__(self, N=None, seed=42, spawn_interval=10):
+    def __init__(self, N=None, seed=42, spawn_interval=10, smart_lights=True):
 
         #en esta version de mesa seed ya esta deprecado, rng recibe la misma semilla
         super().__init__(rng=seed)
@@ -37,6 +38,7 @@ class CityModel(Model):
         #grupos de semaforos y el controlador de cada cruce
         self.groups: list[LightGroup] = []
         self.controllers: list[IntersectionController] = []
+        self.smart_lights = smart_lights
 
         self.width = self.layout.width
         self.height = self.layout.height
@@ -87,10 +89,25 @@ class CityModel(Model):
                 self.lights_by_cell[coord] = light
             #el verde dura lo del diccionario, la s 7 steps y la S 15
             green_steps = max(layout.light_times[layout.lights[coord]] for coord in cells)
-            self.groups.append(LightGroup(group_id, lights, green_steps))
+            self.groups.append(LightGroup(group_id, lights, green_steps, self._approach(cells)))
         #un controlador por cruce
         for members in intersections(cell_groups):
-            self.controllers.append(IntersectionController(self, [self.groups[i] for i in members]))
+            self.controllers.append(IntersectionController(self, [self.groups[i] for i in members], self.smart_lights))
+
+    #la fila de un grupo son sus semaforos y hasta 5 celdas atras en cada carril,
+    #se corta si la calle cambia de sentido o si llega a otro semaforo
+    def _approach(self, cells):
+        approach = list(cells)
+        for cell in cells:
+            direction = self.layout.roads[cell]
+            dx, dy = DIRECTION_VECTORS[direction]
+            current = cell
+            for _ in range(APPROACH_LENGTH):
+                current = (current[0] - dx, current[1] - dy)
+                if self.layout.roads.get(current) != direction or current in self.layout.lights:
+                    break
+                approach.append(current)
+        return approach
 
     def car_at(self, coord):
         return self.occupancy.get(coord)
