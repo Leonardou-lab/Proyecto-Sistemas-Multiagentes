@@ -187,6 +187,19 @@ class CityModel(Model):
         for controller in self.controllers:
             controller.step()
         #despues se mueven los coches, en orden al azar
-        self.agents.select(agent_type=Car).shuffle_do("step")
+        cars = self.cars
+        self.random.shuffle(cars)
+        for car in cars:
+            car.acted = False
+        #si el coche de enfrente todavia no actua, este se pospone para ver si el otro se movio,
+        #y si ya nadie avanza porque se esperan entre ellos, todos actuan con lo que ven
+        pending = cars
+        while pending:
+            deferred = [car for car in pending if not car.step()]
+            if len(deferred) == len(pending):
+                for car in deferred:
+                    car.step(final=True)
+                break
+            pending = deferred
         if self.steps % self.spawn_interval == 0:
             self.spawn_cars()

@@ -29,7 +29,7 @@ def place(model: CityModel, cell: tuple, destination: tuple) -> Car:
 
 
 def act(car: Car) -> None:
-    car.step()
+    car.step(final=True)
 
 
 def set_light(model: CityModel, cell: tuple, state: LightState) -> None:
@@ -156,6 +156,76 @@ class RulesTest(unittest.TestCase):
         for seed in SEEDS:
             with self.subTest(seed=seed):
                 run_and_check(self, CityModel(seed=seed, spawn_interval=2, smart_lights=False), STEPS)
+
+
+class ActivationTest(unittest.TestCase):
+    def test_a_queue_moves_together_every_step(self):
+        model = empty_city()
+        route = model.navigator.route((0, 34), (3, 10))
+        cars = []
+        for index in range(13, 18):
+            car = place(model, route[index], (3, 10))
+            car.path = route[index + 1:]
+            cars.append(car)
+        model.step()
+        model.step()
+        self.assertEqual([car.position for car in cars], route[15:20])
+
+    def test_waits_for_the_car_after_the_crossing_to_act(self):
+        for seed in range(1, 11):
+            model = CityModel(seed=seed, spawn_interval=1000)
+            free = list(model.occupancy.values())
+            for car in free:
+                car.remove()
+            model.occupancy.clear()
+            route = model.navigator.route((0, 34), (3, 10))
+            self.assertIn(route[7], model.crossings)
+            first = place(model, route[6], (3, 10))
+            first.path = route[7:]
+            second = place(model, route[8], (3, 10))
+            second.path = route[9:]
+            model.step()
+            self.assertEqual((first.position, second.position), (route[7], route[9]), f"semilla {seed}")
+
+    def test_cars_act_in_random_order(self):
+        model = CityModel(seed=1, spawn_interval=2)
+        for _ in range(20):
+            model.step()
+        listed = [car.unique_id for car in model.cars]
+        first_tries = []
+        real_step = Car.step
+
+        def spy(car, final=False):
+            if car.unique_id not in first_tries:
+                first_tries.append(car.unique_id)
+            return real_step(car, final)
+
+        Car.step = spy
+        try:
+            model.step()
+        finally:
+            Car.step = real_step
+        self.assertGreater(len(listed), 10)
+        self.assertNotEqual(first_tries[:len(listed)], listed)
+
+    def test_each_car_acts_once_per_step(self):
+        model = CityModel(seed=1, spawn_interval=2)
+        for _ in range(200):
+            ages = {car.unique_id: car.age for car in model.cars}
+            model.step()
+            for car in model.cars:
+                if car.unique_id in ages:
+                    self.assertEqual(car.age, ages[car.unique_id] + 1)
+
+    def test_cars_waiting_for_each_other_do_not_hang_the_step(self):
+        model = empty_city()
+        first = place(model, (0, 34), (3, 10))
+        second = place(model, (0, 33), (3, 10))
+        first.path, second.path = [(0, 33)], [(0, 34)]
+        model.step()
+        self.assertEqual((first.position, second.position), ((0, 34), (0, 33)))
+        self.assertEqual((first.state, second.state), (CarState.WAITING_CAR, CarState.WAITING_CAR))
+        self.assertEqual((first.age, second.age), (1, 1))
 
 
 if __name__ == "__main__":

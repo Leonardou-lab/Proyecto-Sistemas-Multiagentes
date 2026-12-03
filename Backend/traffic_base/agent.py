@@ -50,6 +50,7 @@ class Car(CellAgent):
         self.state = CarState.DRIVING
         self.waiting_steps = 0      # todos los steps que ha esperado
         self.consecutive_wait = 0   # los que lleva esperando seguidos
+        self.acted = False          # si ya actuo en este step
         self.plan_route(avoid_traffic=True)
 
     @property
@@ -80,12 +81,16 @@ class Car(CellAgent):
             car_after_crossing=model.car_at(after) if is_crossing else None,
         )
 
-    def step(self):
+    def step(self, final=False):
         """ 
         Determines the new direction it will take, and then moves
         """
-        self.age += 1
         perception = self.perceive()
+        # regresa False si se pospone, final=True lo obliga a actuar
+        if not final and self._blocked_by_pending_car(perception):
+            return False
+        self.acted = True
+        self.age += 1
         # revisa las capas en orden y se queda con la primera que actua
         for layer in (
             self._arrive,
@@ -96,6 +101,12 @@ class Car(CellAgent):
         ):
             if layer(perception):
                 break
+        return True
+
+    # si el de enfrente (o el de despues del cruce) todavia no se mueve, mejor esperar a ver que hace
+    @staticmethod
+    def _blocked_by_pending_car(p):
+        return any(car is not None and not car.acted for car in (p.car_ahead, p.car_after_crossing))
 
     # capa 0: si lo que sigue es su destino y esta libre, entra
     def _arrive(self, p):
