@@ -8,7 +8,6 @@ const MARK_Y = ROAD_Y + 0.002;
 const GROUND_MARGIN = 2.5;
 const ARROW_EVERY = 4;
 const BUILDING_INSET = 0.08;
-const MARKER_Y = 0.6;
 export const STOPLIGHT_SCALE = 0.5;
 
 export const CITY_COLORS = {
@@ -45,7 +44,6 @@ export interface StoplightPlacement {
 export interface BuiltCity {
     base: MeshArrays;
     buildings: MeshArrays;
-    destinationMarkers: Vec3Tuple[];
     stoplights: StoplightPlacement[];
     center: Vec3Tuple;
 }
@@ -93,7 +91,6 @@ export function buildCity(city: CityData): BuiltCity {
     return {
         base: mesh.toArrays(),
         buildings: buildings.toArrays(),
-        destinationMarkers: city.destinations.map((cell) => frame.toWorld(cell, MARKER_Y)),
         stoplights: city.lightGroups.map((group) => placeStoplight(frame, group)),
         center: [(city.width - 1) / 2, 0, (city.height - 1) / 2],
     };

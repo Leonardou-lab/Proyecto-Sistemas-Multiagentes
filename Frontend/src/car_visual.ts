@@ -147,6 +147,11 @@ export class CarFleet {
         return this.cars.size;
     }
 
+    clear(): void {
+        this.cars.clear();
+        this.destinations.clear();
+    }
+
     apply(cars: CarData[], frame: CityFrame, now: number, duration: number): void {
         const seen = new Set<string>();
         for (const car of cars) {
