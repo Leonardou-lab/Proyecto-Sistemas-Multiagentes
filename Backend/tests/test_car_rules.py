@@ -228,5 +228,94 @@ class ActivationTest(unittest.TestCase):
         self.assertEqual((first.age, second.age), (1, 1))
 
 
+
+class FluidityTest(unittest.TestCase):
+    def test_overtakes_a_stopped_car_through_the_next_lane(self):
+        model = empty_city()
+        car = place(model, (3, 33), (3, 10))
+        place(model, (2, 33), (3, 10))
+        act(car)
+        self.assertEqual(car.position, (3, 33))
+        act(car)
+        self.assertEqual(car.position, (2, 34))
+        self.assertEqual(car.lane_changes, 1)
+        self.assertEqual(car.state, CarState.DRIVING)
+        self.assertEqual(car.path[-1], (3, 10))
+
+    def test_does_not_overtake_if_the_next_lane_is_busy(self):
+        for busy in ((3, 34), (2, 34)):
+            model = empty_city()
+            car = place(model, (3, 33), (3, 10))
+            place(model, (2, 33), (3, 10))
+            place(model, busy, (3, 10))
+            for _ in range(3):
+                act(car)
+            self.assertEqual(car.position, (3, 33), f"ocupada {busy}")
+            self.assertEqual(car.lane_changes, 0)
+
+    def test_does_not_overtake_into_a_crossing_it_cannot_leave(self):
+        for exits_busy in (False, True):
+            model = empty_city()
+            car = place(model, (13, 31), (17, 25))
+            place(model, (13, 30), (17, 25))
+            self.assertIn((12, 30), model.crossings)
+            if exits_busy:
+                for cell in model.graph.successors((12, 30)):
+                    place(model, cell, (17, 25))
+            for _ in range(3):
+                act(car)
+            self.assertEqual(car.lane_changes, 0 if exits_busy else 1)
+            if exits_busy:
+                self.assertEqual(car.position, (13, 31))
+
+    def test_takes_another_route_after_waiting_four_steps(self):
+        model = empty_city()
+        car = place(model, (4, 30), (6, 26))
+        place(model, (5, 30), (6, 26))
+        for _ in range(4):
+            act(car)
+        self.assertEqual(car.position, (4, 30))
+        act(car)
+        self.assertEqual(car.position, (4, 29))
+        self.assertEqual(car.reroutes, 1)
+
+    def test_another_route_does_not_enter_a_crossing_it_cannot_leave(self):
+        for exit_busy in (False, True):
+            model = empty_city()
+            car = place(model, (5, 11), (3, 10))
+            place(model, (4, 11), (3, 10))
+            self.assertIn((4, 12), model.crossings)
+            if exit_busy:
+                place(model, (3, 11), (3, 10))
+            for _ in range(5):
+                if car.cell is None:
+                    break
+                act(car)
+            left_its_cell = car.cell is None or car.position != (5, 11)
+            self.assertEqual(left_its_cell, not exit_busy)
+
+    def test_heavy_traffic_uses_lane_changes_and_reroutes(self):
+        model = CityModel(seed=1, spawn_interval=2)
+        lane_changes = reroutes = 0
+        for _ in range(300):
+            model.step()
+            lane_changes = max(lane_changes, sum(car.lane_changes for car in model.cars))
+            reroutes = max(reroutes, sum(car.reroutes for car in model.cars))
+        self.assertGreater(lane_changes, 0)
+        self.assertGreater(reroutes, 0)
+
+    def test_without_traffic_aware_routing_new_cars_ignore_traffic(self):
+        for aware in (True, False):
+            model = CityModel(seed=1, spawn_interval=1000, traffic_aware_routing=aware)
+            for other in list(model.occupancy.values()):
+                other.remove()
+            model.occupancy.clear()
+            plain = model.navigator.route((0, 34), (3, 10))
+            for cell in plain[3:8]:
+                place(model, cell, (3, 10))
+            car = Car(model, model.grid[(0, 34)], (3, 10))
+            self.assertEqual(car.path == plain[1:], not aware)
+
+
 if __name__ == "__main__":
     unittest.main()

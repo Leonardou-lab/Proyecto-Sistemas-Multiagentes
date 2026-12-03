@@ -10,6 +10,9 @@ from .city_map import Coord
 YELLOW_STEPS = 2
 # lo minimo que dura un verde antes de poder cortarlo
 MIN_GREEN_STEPS = 3
+# steps parado detras de otro coche antes de intentar rebasar y antes de buscar otra ruta
+LANE_CHANGE_AFTER = 1
+REROUTE_AFTER = 4
 
 class CarState(str, Enum):
     DRIVING = "driving"
@@ -32,8 +35,8 @@ class Perception:
 class Car(CellAgent):
     """
     Coche con capas de subsuncion. En cada step revisa las capas en orden y
-    hace la primera que aplica: llegar, semaforo, no chocar, no bloquear el
-    cruce y seguir la ruta. La capa 2 (rebasar y recalcular ruta) va en G08.
+    hace la primera que aplica: llegar, semaforo, rebasar o buscar otra ruta,
+    no chocar, no bloquear el cruce y seguir la ruta.
     """
     def __init__(self, model, cell, destination):
         """
@@ -51,7 +54,9 @@ class Car(CellAgent):
         self.waiting_steps = 0      # todos los steps que ha esperado
         self.consecutive_wait = 0   # los que lleva esperando seguidos
         self.acted = False          # si ya actuo en este step
-        self.plan_route(avoid_traffic=True)
+        self.lane_changes = 0
+        self.reroutes = 0
+        self.plan_route(avoid_traffic=model.traffic_aware_routing)
 
     @property
     def position(self):
@@ -95,6 +100,7 @@ class Car(CellAgent):
         for layer in (
             self._arrive,
             self._obey_traffic_light,
+            self._overtake_or_reroute,
             self._avoid_collision,
             self._keep_crossing_clear,
             self._follow_route,
@@ -127,6 +133,52 @@ class Car(CellAgent):
             self._wait(CarState.WAITING_LIGHT)
             return True
         return False
+
+    # capa 2: si un coche parado le estorba, rebasa por el carril de al lado o busca otra ruta,
+    # solo le gana al freno de la capa 3 cuando encuentra un movimiento seguro
+    def _overtake_or_reroute(self, p):
+        if p.car_ahead is None:
+            return False
+        if self.consecutive_wait >= LANE_CHANGE_AFTER and self._try_lane_change():
+            return True
+        if self.consecutive_wait >= REROUTE_AFTER:
+            return self._try_reroute()
+        return False
+
+    def _try_lane_change(self):
+        model = self.model
+        for side_cell, target in model.navigator.lane_change_options(self.position):
+            if model.car_at(side_cell) is not None or model.car_at(target) is not None:
+                continue
+            path = model.navigator.route(target, self.destination, avoid_traffic=True)
+            if path is None or self._would_block_crossing(target, path[1:]):
+                continue
+            self._move_to(target)
+            self.path = path[1:]
+            self.lane_changes += 1
+            self.consecutive_wait = 0
+            self.state = CarState.DRIVING
+            return True
+        return False
+
+    def _try_reroute(self):
+        old_next = self.path[0] if self.path else None
+        if not self.plan_route(avoid_traffic=True):
+            return False
+        self.reroutes += 1
+        new_next = self.path[0] if self.path else None
+        if new_next is None or new_next == old_next:
+            return False
+        light = self.model.light_at(new_next)
+        free = self.model.car_at(new_next) is None
+        green = light is None or light.state == LightState.GREEN
+        if free and green and not self._would_block_crossing(new_next, self.path[1:]):
+            self._advance(new_next)
+            return True
+        return False
+
+    def _would_block_crossing(self, cell, rest_of_path):
+        return cell in self.model.crossings and bool(rest_of_path) and self.model.car_at(rest_of_path[0]) is not None
 
     # capa 3: si hay un coche enfrente, frena
     def _avoid_collision(self, p):
