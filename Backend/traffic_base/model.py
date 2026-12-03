@@ -1,5 +1,6 @@
 from mesa import Model
 from mesa.discrete_space import OrthogonalMooreGrid
+from mesa.datacollection import DataCollector
 from .agent import *
 from pathlib import Path
 
@@ -101,10 +102,19 @@ class CityModel(Model):
         self.spawned = 0
         self.arrived = 0
         self.trip_steps = []
+        self.trip_waits = []
         self.stop_reason = None
 
         self.running = True
         self.spawn_cars()
+        #guarda una fila por step con estos datos, de ahi salen las graficas del informe
+        self.datacollector = DataCollector(model_reporters={
+            "Activos": lambda m: len(m.occupancy),
+            "Llegaron": lambda m: m.arrived,
+            "Esperando": lambda m: m.cars_waiting(),
+            "ViajePromedio": lambda m: m.average(m.trip_steps),
+        })
+        self.datacollector.collect(self)
 
     #un agente fijo por celda, las calles con su direccion, los edificios y los destinos
     def _create_environment(self):
@@ -171,6 +181,7 @@ class CityModel(Model):
         self.occupancy.pop(car.position, None)
         self.arrived += 1
         self.trip_steps.append(car.age)
+        self.trip_waits.append(car.waiting_steps)
 
     #pone un coche en cada esquina libre con un destino al azar, regresa cuantos puso
     def spawn_cars(self):
@@ -216,3 +227,28 @@ class CityModel(Model):
         if self.max_steps is not None and self.steps >= self.max_steps:
             self.running = False
             self.stop_reason = self.stop_reason or f"Se alcanzó el tope de {self.max_steps} steps"
+        self.datacollector.collect(self)
+
+    @staticmethod
+    def average(values):
+        return round(sum(values) / len(values), 2) if values else 0.0
+
+    def cars_waiting(self):
+        return sum(1 for car in self.occupancy.values() if car.state != CarState.DRIVING)
+
+    def stats(self):
+        cars = self.cars
+        return {
+            "step": self.steps,
+            "running": self.running,
+            "stopReason": self.stop_reason,
+            "spawned": self.spawned,
+            "arrived": self.arrived,
+            "active": len(cars),
+            "waiting": self.cars_waiting(),
+            "averageTripSteps": self.average(self.trip_steps),
+            "averageWaitSteps": self.average(self.trip_waits),
+            "laneChanges": sum(car.lane_changes for car in cars),
+            "reroutes": sum(car.reroutes for car in cars),
+            "smartLights": self.smart_lights,
+        }

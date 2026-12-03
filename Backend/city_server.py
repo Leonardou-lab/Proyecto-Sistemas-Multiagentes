@@ -110,6 +110,7 @@ def update_model():
             "running": model.running,
             "cars": cars_payload(),
             "lights": lights_payload(),
+            "stats": model.stats(),
         })
 
 
@@ -128,6 +129,14 @@ def get_lights():
     with model_lock:
         return jsonify({"lights": lights_payload()})
 
+
+
+@app.route("/getStats", methods=["GET"])
+def get_stats():
+    if model is None:
+        return model_missing()
+    with model_lock:
+        return jsonify(model.stats())
 
 if __name__ == "__main__":
     host = os.environ.get("FLASK_HOST", "localhost")
