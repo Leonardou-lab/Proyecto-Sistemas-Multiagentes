@@ -2,14 +2,16 @@
 // para probarlos, despues aqui se dibuja lo que manda el servidor.
 
 import * as twgl from 'twgl-base.js';
+import GUI from 'lil-gui';
 import { M4, V3, type Mat4 } from '../libs/3d-lib.ts';
 import { Camera3D } from '../libs/camera3d.ts';
+import { Light3D } from '../libs/light3d.ts';
 import type { Color } from '../libs/color.ts';
 import { ObjLoader, type ObjArrays } from '../libs/obj_loader.ts';
 import { Scene } from '../libs/scene_multi_shader.ts';
 import { MATERIAL, tagMaterial, toTwglArrays, type RGB, type Vec3Tuple } from './geometry.ts';
-import type { CityData, UpdateData } from './api.ts';
-import { buildCity, CityFrame } from './city_builder.ts';
+import type { CityData, LightState, UpdateData } from './api.ts';
+import { buildCity, CityFrame, type StoplightPlacement } from './city_builder.ts';
 import { CarFleet } from './car_visual.ts';
 
 import vsCityGLSL from '../assets/shaders/vs_city.glsl?raw';
@@ -35,8 +37,23 @@ const RIM_LIGHT: RGB = [0.75, 0.76, 0.78];
 const RIM_DARK: RGB = [0.3, 0.31, 0.33];
 const RIM_SLICES = 8;
 
-const SKY: Color = [0.12, 0.15, 0.22, 1];
+// el cielo va de la tarde a la noche segun el control de noche, a la mitad queda [0.12, 0.15, 0.22]
+const DUSK_SKY: Color = [0.21, 0.26, 0.36, 1];
+const NIGHT_SKY: Color = [0.03, 0.04, 0.08, 1];
 const NIGHT = 0.5;                  // 0 tarde, 1 noche
+
+// color de la luz de cada semaforo y el numero de lampara que prende el shader (1 rojo, 2 ambar, 3 verde)
+const LIGHT_COLORS: Record<LightState, Color> = {
+    green: [0.15, 1.0, 0.4, 1],
+    yellow: [1.0, 0.62, 0.08, 1],
+    red: [1.0, 0.1, 0.06, 1],
+};
+const LAMP_CODE: Record<LightState, number> = { red: 1, yellow: 2, green: 3 };
+
+interface StoplightVisual extends StoplightPlacement {
+    state: LightState;
+    light: Light3D;
+}
 const CITY_CAMERA_DISTANCE = 42;
 const CITY_CAMERA_ELEVATION = 0.95;
 const MARKER_COLOR: RGB = [0.2, 0.85, 0.9];
@@ -118,11 +135,15 @@ function loadMarker(): ObjArrays {
 export class CityScene extends Scene {
     camera: Camera3D;
     stepDuration = 400;         // ms que tarda en animarse cada step
+    // se cambian desde el panel de Escena
+    readonly settings = { night: NIGHT, lightIntensity: 1.7, lightRange: 2.8 };
+    gui: GUI | null = null;
     private time = 0;
     private hasCity = false;
     private markers: Vec3Tuple[] = [];
     private frame: CityFrame | null = null;
     private readonly fleet = new CarFleet();
+    private stoplights: StoplightVisual[] = [];
 
     constructor(gl: WebGL2RenderingContext) {
         super(gl, { city: { vs: vsCityGLSL, fs: fsCityGLSL } });
@@ -143,18 +164,20 @@ export class CityScene extends Scene {
         twgl.resizeCanvasToDisplaySize(gl.canvas as HTMLCanvasElement);
         gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
 
-        gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
+        const sky = this.skyColor();
+        gl.clearColor(sky[0], sky[1], sky[2], 1);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.CULL_FACE);
         gl.enable(gl.DEPTH_TEST);
 
         this.camera.checkKeys();
         const viewProjection = this.camera.setupViewProjection(gl);
-        this.setSceneUniforms();
+        this.setSceneUniforms(sky);
         if (this.hasCity) {
             this.drawMesh('cityBase', M4.identity(), viewProjection, { u_shininess: 12, u_specularStrength: 0.15 });
             this.drawMesh('buildings', M4.identity(), viewProjection, { u_shininess: 20, u_specularStrength: 0.2, u_windows: 1 });
             this.drawMarkers(viewProjection);
+            this.drawStoplights(viewProjection);
             this.drawCars(viewProjection);
         } else {
             this.drawPreview(viewProjection);
@@ -167,6 +190,12 @@ export class CityScene extends Scene {
         this.addObject('buildings', 'city', built.buildings, [1, 1, 1, 1]);
         this.markers = built.destinationMarkers;
         this.frame = new CityFrame(city.width, city.height);
+        const states = new Map(city.lightGroups.map((group) => [group.id, group.state]));
+        this.stoplights = built.stoplights.map((placement) => {
+            const state = states.get(placement.groupId) ?? 'red';
+            const color = LIGHT_COLORS[state];
+            return { ...placement, state, light: new Light3D(placement.groupId, placement.lightPosition, [0, 0, 0, 1], color, color) };
+        });
         this.camera.target = { x: built.center[0], y: 0, z: built.center[2] };
         this.camera.distance = CITY_CAMERA_DISTANCE;
         this.camera.elevation = CITY_CAMERA_ELEVATION;
@@ -178,6 +207,18 @@ export class CityScene extends Scene {
     applyUpdate(data: UpdateData, now: number): void {
         if (this.frame) {
             this.fleet.apply(data.cars, this.frame, now, this.stepDuration);
+        }
+        for (const { id, state } of data.lights) {
+            const stoplight = this.stoplights.find((s) => s.groupId === id);
+            if (stoplight) stoplight.state = state;
+        }
+    }
+
+    private drawStoplights(viewProjection: Mat4): void {
+        for (const stoplight of this.stoplights) {
+            this.drawMesh('stoplight', stoplight.world, viewProjection, {
+                u_lampState: LAMP_CODE[stoplight.state], u_shininess: 40, u_specularStrength: 0.4,
+            });
         }
     }
 
@@ -202,18 +243,38 @@ export class CityScene extends Scene {
         }
     }
 
-    // Uniforms que son iguales para todos los objetos
-    private setSceneUniforms(): void {
+    private skyColor(): Color {
+        const t = this.settings.night;
+        return [0, 1, 2, 3].map((i) => DUSK_SKY[i] + (NIGHT_SKY[i] - DUSK_SKY[i]) * t) as Color;
+    }
+
+    // Uniforms que son iguales para todos los objetos,
+    // cada semaforo manda una luz puntual del color de su estado, con el brillo y el alcance del panel
+    private setSceneUniforms(sky: Color): void {
+        const { night, lightIntensity, lightRange } = this.settings;
+        const positions: number[] = [];
+        const colors: number[] = [];
+        for (const stoplight of this.stoplights) {
+            const [r, g, b] = LIGHT_COLORS[stoplight.state];
+            stoplight.light.setColor([r * lightIntensity, g * lightIntensity, b * lightIntensity, 1]);
+            positions.push(...stoplight.light.posArray);
+            colors.push(...stoplight.light.diffuse);
+        }
+        const ambient = 0.4 - 0.3 * night;
+        const moon = 0.85 - 0.5 * night;
         const program = this.getProgram('city');
         this.gl.useProgram(program.program);
         twgl.setUniforms(program, {
             u_viewWorldPosition: this.camera.posArray,
-            u_ambientLight: [0.25, 0.25, 0.29, 1],
+            u_ambientLight: [ambient, ambient, ambient * 1.16, 1],
             u_moonDirection: [-0.4, -1.0, -0.55],
-            u_moonColor: [0.6, 0.63, 0.7, 1],
-            u_numPointLights: 0,
-            u_night: NIGHT,
-            u_fogColor: SKY,
+            u_moonColor: [moon, moon * 1.05, moon * 1.17, 1],
+            u_numPointLights: this.stoplights.length,
+            u_pointLightPosition: positions,
+            u_pointLightColor: colors,
+            u_pointLightRange: lightRange,
+            u_night: night,
+            u_fogColor: sky,
         });
     }
 
@@ -253,6 +314,10 @@ export class CityScene extends Scene {
     }
 
     setupUI(): void {
-        // los controles van despues
+        this.gui = new GUI({ title: 'Controles' });
+        const look = this.gui.addFolder('Escena');
+        look.add(this.settings, 'night', 0, 1, 0.01).name('Noche');
+        look.add(this.settings, 'lightIntensity', 0, 4, 0.1).name('Brillo de semáforos');
+        look.add(this.settings, 'lightRange', 1, 6, 0.1).name('Alcance de la luz');
     }
 }

@@ -34,6 +34,7 @@ function main(): void {
     if (!gl) throw new Error('Este navegador no soporta WebGL2');
 
     const scene = new CityScene(gl);
+    scene.setupUI();
     requestAnimationFrame(scene.draw);
     loadCity(scene);
 }

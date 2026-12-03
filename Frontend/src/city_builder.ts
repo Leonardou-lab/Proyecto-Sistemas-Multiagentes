@@ -1,5 +1,5 @@
-import type { Mat4 } from '../libs/3d-lib.ts';
-import type { CityData, Direction, GridCell, RoadCell } from './api.ts';
+import { M4, V3, type Mat4 } from '../libs/3d-lib.ts';
+import type { CityData, Direction, GridCell, LightGroupData, RoadCell } from './api.ts';
 import { MATERIAL, MeshBuilder, placement, transformPoint, type MeshArrays, type RGB, type Vec3Tuple } from './geometry.ts';
 
 export const ROAD_Y = 0.02;
@@ -9,6 +9,7 @@ const GROUND_MARGIN = 2.5;
 const ARROW_EVERY = 4;
 const BUILDING_INSET = 0.08;
 const MARKER_Y = 0.6;
+export const STOPLIGHT_SCALE = 0.5;
 
 export const CITY_COLORS = {
     ground: [0.16, 0.2, 0.17] as RGB,
@@ -35,10 +36,17 @@ const BUILDING_PALETTE: RGB[] = [
 
 const OPPOSITE: Record<Direction, Direction> = { Up: 'Down', Down: 'Up', Left: 'Right', Right: 'Left' };
 
+export interface StoplightPlacement {
+    groupId: number;
+    world: Mat4;
+    lightPosition: Vec3Tuple;
+}
+
 export interface BuiltCity {
     base: MeshArrays;
     buildings: MeshArrays;
     destinationMarkers: Vec3Tuple[];
+    stoplights: StoplightPlacement[];
     center: Vec3Tuple;
 }
 
@@ -86,6 +94,7 @@ export function buildCity(city: CityData): BuiltCity {
         base: mesh.toArrays(),
         buildings: buildings.toArrays(),
         destinationMarkers: city.destinations.map((cell) => frame.toWorld(cell, MARKER_Y)),
+        stoplights: city.lightGroups.map((group) => placeStoplight(frame, group)),
         center: [(city.width - 1) / 2, 0, (city.height - 1) / 2],
     };
 }
@@ -188,4 +197,25 @@ function addBuilding(mesh: MeshBuilder, frame: CityFrame, cell: GridCell, obstac
 function hash2(a: number, b: number): number {
     const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
     return s - Math.floor(s);
+}
+
+// un semaforo por grupo, el modelo tiene el poste en x = -1 y las lamparas mirando a +z,
+// se gira para que las lamparas miren a los coches que llegan y el poste quede en la orilla izquierda del acceso
+// con el brazo sobre los carriles, mundo = T(origen) * Ry(giro) * S(0.5),
+// la luz de color va un poco antes de la linea de alto para que pinte la calle por donde llegan los coches
+function placeStoplight(frame: CityFrame, group: LightGroupData): StoplightPlacement {
+    const forward = CityFrame.direction(group.direction);
+    const right: Vec3Tuple = [-forward[2], 0, forward[0]];
+    const cells = group.cells.map((cell) => frame.toWorld(cell));
+    const along = (p: Vec3Tuple): number => p[0] * right[0] + p[2] * right[2];
+    const leftmost = cells.reduce((a, b) => (along(b) < along(a) ? b : a));
+    const pole: Vec3Tuple = [leftmost[0] - right[0] * 0.5 + forward[0] * 0.3, ROAD_Y, leftmost[2] - right[2] * 0.5 + forward[2] * 0.3];
+    const origin: Vec3Tuple = [pole[0] + right[0] * STOPLIGHT_SCALE, ROAD_Y, pole[2] + right[2] * STOPLIGHT_SCALE];
+    const yaw = Math.atan2(-forward[0], -forward[2]);
+    const world = M4.multiply(placement(origin[0], origin[1], origin[2], yaw), M4.scale(V3.create(STOPLIGHT_SCALE, STOPLIGHT_SCALE, STOPLIGHT_SCALE)));
+    return {
+        groupId: group.id,
+        world,
+        lightPosition: [origin[0] - forward[0] * 0.45, 0.7, origin[2] - forward[2] * 0.45],
+    };
 }
