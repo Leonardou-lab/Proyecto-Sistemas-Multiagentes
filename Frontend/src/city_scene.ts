@@ -8,6 +8,8 @@ import type { Color } from '../libs/color.ts';
 import { ObjLoader, type ObjArrays } from '../libs/obj_loader.ts';
 import { Scene } from '../libs/scene_multi_shader.ts';
 import { MATERIAL, tagMaterial, toTwglArrays, type RGB } from './geometry.ts';
+import type { CityData } from './api.ts';
+import { buildCity } from './city_builder.ts';
 
 import vsCityGLSL from '../assets/shaders/vs_city.glsl?raw';
 import fsCityGLSL from '../assets/shaders/fs_city.glsl?raw';
@@ -33,6 +35,8 @@ const RIM_SLICES = 8;
 
 const SKY: Color = [0.12, 0.15, 0.22, 1];
 const NIGHT = 0.5;                  // 0 tarde, 1 noche
+const CITY_CAMERA_DISTANCE = 42;
+const CITY_CAMERA_ELEVATION = 0.95;
 
 // Valores de la escena de prueba
 const PREVIEW_CAR_TINT: Color = [0.1, 0.32, 0.72, 1];
@@ -99,6 +103,7 @@ function loadStoplight(): ObjArrays {
 export class CityScene extends Scene {
     camera: Camera3D;
     private time = 0;
+    private hasCity = false;
 
     constructor(gl: WebGL2RenderingContext) {
         super(gl, { city: { vs: vsCityGLSL, fs: fsCityGLSL } });
@@ -126,7 +131,21 @@ export class CityScene extends Scene {
         this.camera.checkKeys();
         const viewProjection = this.camera.setupViewProjection(gl);
         this.setSceneUniforms();
-        this.drawPreview(viewProjection);
+        if (this.hasCity) {
+            this.drawMesh('cityBase', M4.identity(), viewProjection, { u_shininess: 12, u_specularStrength: 0.15 });
+        } else {
+            this.drawPreview(viewProjection);
+        }
+    }
+
+    setCity(city: CityData): void {
+        const built = buildCity(city);
+        this.addObject('cityBase', 'city', built.base, [1, 1, 1, 1]);
+        this.camera.target = { x: built.center[0], y: 0, z: built.center[2] };
+        this.camera.distance = CITY_CAMERA_DISTANCE;
+        this.camera.elevation = CITY_CAMERA_ELEVATION;
+        this.camera.azimuth = 0;
+        this.hasCity = true;
     }
 
     // Uniforms que son iguales para todos los objetos
