@@ -75,6 +75,18 @@ Si lo tienes con Docker, las pruebas se corren así:
 docker compose run --rm backend python -m unittest discover -s tests -t .
 ```
 
+## Mandar el intento a la competencia
+
+`Backend/send_attempt.py` toma los datos de la simulación que está corriendo en la página y los manda al servidor de la competencia del curso: coches en la calle (`current_cars`), coches que llegaron (`total_arrived`) y coches que han salido (`total_spawned`). Con la página abierta y la simulación corriendo:
+
+```bash
+cd Backend
+python send_attempt.py --salon 301 --equipo "Nombre del equipo"           # solo valida (validate_attempt)
+python send_attempt.py --salon 301 --equipo "Nombre del equipo" --subir   # guarda el intento (attempt)
+```
+
+Por omisión lo manda a `http://localhost:5000/api/`. Si el servidor de la competencia está en otra dirección, se cambia con `--api`, por ejemplo `--api http://localhost:3000/api/`. En las Mac el puerto 5000 lo usa AirPlay y contesta 403.
+
 ## Qué hay en cada carpeta
 
 | Carpeta o archivo | Qué hay |
@@ -83,6 +95,7 @@ docker compose run --rm backend python -m unittest discover -s tests -t .
 | `Backend/city_server.py` | El servidor Flask que une el modelo con la visualización |
 | `Backend/city_files/` | El mapa de la ciudad (`2025_base.txt`) y su diccionario |
 | `Backend/experiments.py` | El experimento de semáforos fijos contra inteligentes |
+| `Backend/send_attempt.py` | Manda el estado de la simulación al servidor de la competencia |
 | `Backend/tests/` | Las pruebas |
 | `Frontend/src/` | La visualización en WebGL (TypeScript con Vite) |
 | `Frontend/assets/` | Los shaders y los modelos OBJ |
