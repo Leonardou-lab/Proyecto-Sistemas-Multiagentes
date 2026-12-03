@@ -13,6 +13,7 @@ import { MATERIAL, tagMaterial, toTwglArrays, type RGB } from './geometry.ts';
 import type { CityData, LightState, UpdateData } from './api.ts';
 import { buildCity, CityFrame, type StoplightPlacement } from './city_builder.ts';
 import { CarFleet } from './car_visual.ts';
+import { setOceanNight, setupOcean } from './ocean.ts';
 
 import vsCityGLSL from '../assets/shaders/vs_city.glsl?raw';
 import fsCityGLSL from '../assets/shaders/fs_city.glsl?raw';
@@ -36,10 +37,11 @@ const RIM_LIGHT: RGB = [0.75, 0.76, 0.78];
 const RIM_DARK: RGB = [0.3, 0.31, 0.33];
 const RIM_SLICES = 8;
 
-// el cielo va de la tarde a la noche segun el control de noche, a la mitad queda [0.12, 0.15, 0.22]
-const DUSK_SKY: Color = [0.21, 0.26, 0.36, 1];
-const NIGHT_SKY: Color = [0.03, 0.04, 0.08, 1];
-const NIGHT = 0.5;                  // 0 tarde, 1 noche
+// el agua va del dia a la noche segun el control de noche, con el mismo color se pinta el fondo y la niebla
+const DAY_WATER: Color = [0.31, 0.76, 0.85, 1];
+const NIGHT_WATER: Color = [0.02, 0.1, 0.2, 1];
+const WATER_NIGHT_DIM = 0.85;
+const NIGHT = 0.2;                  // 0 tarde, 1 noche
 const MAX_PIXEL_RATIO = 2;
 
 // color de la luz de cada semaforo y el numero de lampara que prende el shader (1 rojo, 2 ambar, 3 verde)
@@ -126,6 +128,7 @@ export class CityScene extends Scene {
     readonly settings = { night: NIGHT, lightIntensity: 1.7, lightRange: 2.8 };
     gui: GUI | null = null;
     private time = 0;
+    private shownNight = -1;
     private hasCity = false;
     private frame: CityFrame | null = null;
     private readonly fleet = new CarFleet();
@@ -133,6 +136,7 @@ export class CityScene extends Scene {
 
     constructor(gl: WebGL2RenderingContext) {
         super(gl, { city: { vs: vsCityGLSL, fs: fsCityGLSL } });
+        setupOcean(DAY_WATER, NIGHT_WATER);
 
         // id, distancia, giro, elevacion, posicion y objetivo
         this.camera = new Camera3D(0, 16, 0.6, 0.3, [0, 0, 0], [1, 1.5, 0]);
@@ -150,7 +154,11 @@ export class CityScene extends Scene {
         gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
 
         const sky = this.skyColor();
-        gl.clearColor(sky[0], sky[1], sky[2], 1);
+        gl.clearColor(0, 0, 0, 0);
+        if (this.settings.night !== this.shownNight) {
+            this.shownNight = this.settings.night;
+            setOceanNight(this.shownNight * WATER_NIGHT_DIM);
+        }
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.CULL_FACE);
         gl.enable(gl.DEPTH_TEST);
@@ -222,8 +230,8 @@ export class CityScene extends Scene {
     }
 
     private skyColor(): Color {
-        const t = this.settings.night;
-        return [0, 1, 2, 3].map((i) => DUSK_SKY[i] + (NIGHT_SKY[i] - DUSK_SKY[i]) * t) as Color;
+        const t = this.settings.night * WATER_NIGHT_DIM;
+        return [0, 1, 2, 3].map((i) => DAY_WATER[i] + (NIGHT_WATER[i] - DAY_WATER[i]) * t) as Color;
     }
 
     // Uniforms que son iguales para todos los objetos,

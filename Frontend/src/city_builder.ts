@@ -11,7 +11,7 @@ const BUILDING_INSET = 0.08;
 export const STOPLIGHT_SCALE = 0.5;
 
 export const CITY_COLORS = {
-    ground: [0.16, 0.2, 0.17] as RGB,
+    ground: [0.86, 0.76, 0.55] as RGB,
     asphalt: [0.15, 0.155, 0.17] as RGB,
     asphaltLight: [0.18, 0.185, 0.2] as RGB,
     laneDash: [0.85, 0.85, 0.8] as RGB,

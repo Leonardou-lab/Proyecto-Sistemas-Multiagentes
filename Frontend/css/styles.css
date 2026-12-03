@@ -37,3 +37,70 @@ body .lil-gui.autoPlace {
     top: 16px;
     right: 16px;
 }
+
+.ocean {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    background: radial-gradient(ellipse 120% 60% at 50% -10%, rgba(255, 255, 255, 0.3), transparent 70%), var(--day-water);
+}
+
+/* la noche oscurece todo el fondo, flores y burbujas incluidas */
+.ocean::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--night-water);
+    opacity: var(--night, 0);
+}
+
+/* cada flor es un circulo con cinco sombras alrededor que hacen de petalos */
+.ocean-flower {
+    position: absolute;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--petal) 45%, white);
+    box-shadow:
+        0 -24px 0 6px var(--petal),
+        23px -7px 0 6px var(--petal),
+        14px 19px 0 6px var(--petal),
+        -14px 19px 0 6px var(--petal),
+        -23px -7px 0 6px var(--petal);
+    opacity: 0.85;
+    animation: ocean-drift ease-in-out infinite alternate;
+}
+
+.ocean-bubble {
+    position: absolute;
+    top: 105%;
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid rgba(255, 255, 255, 0.7);
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 30%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.12) 40%, transparent 70%);
+    animation: ocean-rise linear infinite;
+}
+
+@keyframes ocean-drift {
+    from {
+        transform: translate(-16px, 6px) rotate(-8deg);
+    }
+    to {
+        transform: translate(16px, -6px) rotate(8deg);
+    }
+}
+
+@keyframes ocean-rise {
+    to {
+        transform: translateY(-120vh);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ocean-flower,
+    .ocean-bubble {
+        animation: none;
+    }
+}
