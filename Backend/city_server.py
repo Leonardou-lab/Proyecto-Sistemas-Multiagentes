@@ -71,6 +71,22 @@ def init_model():
     return jsonify({"message": "Modelo creado", "width": model.width, "height": model.height, "options": options})
 
 
+# cambia cada cuantos steps salen coches sin reiniciar, cuenta desde el siguiente step
+@app.route("/config", methods=["POST"])
+def config_model():
+    if model is None:
+        return model_missing()
+    try:
+        spawn_interval = int(request.get_json(silent=True)["spawnInterval"])
+    except (TypeError, KeyError, ValueError):
+        return jsonify({"message": "Parámetros inválidos"}), 400
+    if spawn_interval < 1:
+        return jsonify({"message": "Parámetros inválidos"}), 400
+    with model_lock:
+        model.spawn_interval = spawn_interval
+    return jsonify({"spawnInterval": spawn_interval})
+
+
 @app.route("/getCity", methods=["GET"])
 def get_city():
     if model is None:

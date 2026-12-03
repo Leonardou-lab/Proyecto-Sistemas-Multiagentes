@@ -112,6 +112,7 @@ El servidor (`Backend/city_server.py`, Flask, puerto 8585) une el modelo de Mesa
 | `POST /init` | Crea el modelo con la semilla, cada cuántos steps aparecen coches, semáforos fijos o inteligentes, si las rutas evitan el tráfico y un tope opcional de steps. Si un parámetro no sirve, responde 400 |
 | `GET /getCity` | Manda una sola vez lo fijo de la ciudad: calles con su sentido, semáforos, edificios, destinos, esquinas y grupos de semáforos |
 | `GET /update` | Avanza un step (si la simulación sigue corriendo) y regresa los coches, el color de cada grupo de semáforos y las métricas |
+| `POST /config` | Cambia cada cuántos steps aparecen coches sin reiniciar la simulación. Si el valor no sirve, responde 400 |
 | `GET /getCars`, `/getLights` y `/getStats` | Lo mismo, pero sin avanzar el modelo |
 
 Si se llama cualquier ruta antes de `/init`, responde 409. Un candado (`Lock`) evita que dos peticiones muevan el modelo al mismo tiempo, y CORS solo deja entrar a la página de la visualización. El servidor tiene sus propias pruebas (`Backend/tests/test_server.py`) que revisan cada punto del contrato.
@@ -121,12 +122,13 @@ Si se llama cualquier ruta antes de `/init`, responde 409. Un candado (`Lock`) e
 La visualización (`Frontend/`, TypeScript con Vite y las clases del curso) dibuja la ciudad en 3D y anima lo que manda el servidor:
 
 - **Iluminación:** un solo shader con el modelo de Phong: luz ambiente, una luz direccional que hace de luna, una luz puntual por cada grupo de semáforos (24, con espacio para 32) y una niebla ligera. En los edificios el shader dibuja ventanas, y algunas están prendidas.
+- **Fondo:** un fondo de mar inspirado en Fondo de Bikini: agua turquesa con flores y burbujas animadas con CSS detrás del canvas, que se limpia transparente. La niebla usa el mismo color del agua, así las orillas de la ciudad se pierden en el fondo, y los dos se oscurecen con el control de noche.
 - **Modelos:** el coche, la rueda y el semáforo son los OBJ del curso. Cada parte del modelo se marca en el canal alfa de su color, usando el color `Kd` de su material, para que el shader sepa qué es: la carrocería se pinta del color de cada coche, los faros y calaveras brillan más de noche, y en el semáforo solo se prende la lámpara del estado actual.
 - **Ciudad:** las calles con sus marcas, las banquetas, los destinos y los edificios se arman a partir de `/getCity` y se juntan en dos mallas. Así toda la parte fija de la ciudad se dibuja con 2 llamadas a WebGL en vez de más de mil.
 - **Coches con matrices:** el servidor solo dice en qué celda está cada coche, así que entre un step y otro el coche se desliza de la celda anterior a la nueva. La carrocería se coloca con `T(posición) · Ry(rumbo) · S(0.085)`; con esa escala el coche mide 0.8 de una celda. Las ruedas cuelgan de la carrocería con una jerarquía de matrices: `rueda = carrocería · T(posición de la rueda) · Ry(dirección) · Ry(90°) · Rx(giro) · S(rueda)`. El giro crece con la distancia recorrida entre el radio (`s = r·θ`), y solo las ruedas de adelante voltean en las vueltas.
 - **Semáforos:** un modelo por grupo, colocado con `T(origen) · Ry(giro) · S(0.5)` para que las lámparas miren a los coches que llegan. Cada grupo tiene una luz puntual del color de su estado, que ilumina la calle y las fachadas de alrededor.
 - **Dos ciclos separados:** el dibujo corre a unos 60 cuadros por segundo y la simulación le pide un step al servidor cada cierto tiempo (400 ms por default), así la animación no se traba esperando al servidor.
-- **Paneles:** «Datos» muestra el estado, el step, los coches en la calle y los que ya llegaron. «Controles» deja pausar, cambiar la velocidad, cada cuántos steps aparecen coches, el tipo de semáforos y la semilla, y ajustar la noche y las luces. La cámara se mueve con el mouse.
+- **Paneles:** «Datos» muestra el estado, el step, los coches en la calle y los que ya llegaron, y deja cambiar en vivo la velocidad y cada cuántos steps aparecen coches. El cambio de los coches se manda al servidor con `POST /config` y el modelo lo usa desde el siguiente step, sin reiniciar. «Controles» deja pausar, elegir el tipo de semáforos y la semilla, y ajustar la noche y las luces. La cámara se mueve con el mouse.
 
 ## 6. Resultados del experimento
 

@@ -17,7 +17,8 @@ visualización (`Frontend/`, Vite, puerto 5173) le pide los datos y los dibuja.
 2. `GET /getCity`: una sola vez, para armar la ciudad.
 3. `GET /update`: en cada step, para mover coches y semáforos.
 
-Para reiniciar la simulación se vuelve a llamar `POST /init`.
+Para reiniciar la simulación se vuelve a llamar `POST /init`. Para cambiar cada cuántos steps
+aparecen coches sin reiniciar se llama `POST /config`.
 
 ## Valores fijos
 
@@ -145,6 +146,23 @@ Qué es cada campo de `stats`:
 | `reroutes` | Veces que recalcularon su ruta los coches que están ahorita en la ciudad |
 | `smartLights` | Si los semáforos inteligentes están activos |
 
+## `POST /config`
+
+Cambia cada cuántos steps aparecen coches sin reiniciar la simulación. Los coches que ya están
+siguen igual y el cambio cuenta desde el siguiente step.
+
+```json
+{ "spawnInterval": 3 }
+```
+
+Respuesta `200`:
+
+```json
+{ "spawnInterval": 3 }
+```
+
+Si falta `spawnInterval`, no es un número o es menor a 1, responde `400` y se queda el valor anterior.
+
 ## Rutas de apoyo
 
 Regresan lo mismo que `/update`, pero sin avanzar el modelo. Sirven para revisar el estado
@@ -160,5 +178,5 @@ desde el navegador.
 
 | Código | Cuándo | Cuerpo |
 |---|---|---|
-| `400` | `/init` con un parámetro inválido | `{ "message": "Parámetros inválidos" }` |
+| `400` | `/init` o `/config` con un parámetro inválido | `{ "message": "Parámetros inválidos" }` |
 | `409` | Cualquier otra ruta antes de llamar `/init` | `{ "message": "Primero llama a /init" }` |

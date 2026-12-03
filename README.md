@@ -54,8 +54,8 @@ Y luego abres http://localhost:5173.
 - **Girar la cámara:** arrastra con el mouse.
 - **Moverte por la ciudad:** arrastra con clic derecho (o con Shift).
 - **Acercar y alejar:** la rueda del mouse.
-- **Panel «Datos»** (arriba a la izquierda): si la simulación está corriendo, en qué step va, cuántos coches hay en la calle y cuántos ya llegaron.
-- **Panel «Controles»** (arriba a la derecha): la noche y las luces, la velocidad, pausa, cada cuántos steps salen coches, semáforos fijos o inteligentes y la semilla. Con «Reiniciar con estos valores» arranca otra vez con lo que pusiste.
+- **Panel «Datos»** (arriba a la izquierda): si la simulación está corriendo, en qué step va, cuántos coches hay en la calle y cuántos ya llegaron. Abajo puedes cambiar en vivo, sin reiniciar, la velocidad (steps por segundo) y cada cuántos steps salen coches: entre menos steps, más coches.
+- **Panel «Controles»** (arriba a la derecha): la noche y las luces, pausa, semáforos fijos o inteligentes y la semilla. Con «Reiniciar con estos valores» arranca otra vez con lo que pusiste.
 
 ## Pruebas y experimento
 

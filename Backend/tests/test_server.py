@@ -129,6 +129,33 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([data["running"] for data in steps], [True, True, False, False, False])
         self.assertIn("3", city_server.model.stop_reason)
 
+    def test_config_changes_the_spawn_interval_without_restarting(self):
+        self.init({"spawnInterval": 10})
+        model = city_server.model
+        for _ in range(3):
+            self.client.get("/update")
+        spawned = model.spawned
+        answer = self.client.post("/config", json={"spawnInterval": 1})
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(answer.get_json(), {"spawnInterval": 1})
+        self.assertIs(city_server.model, model)
+        self.assertEqual(model.steps, 3)
+        self.client.get("/update")
+        self.assertGreater(model.spawned, spawned)
+
+    def test_config_asks_for_init_first(self):
+        answer = self.client.post("/config", json={"spawnInterval": 3})
+        self.assertEqual(answer.status_code, 409)
+        self.assertEqual(answer.get_json(), {"message": "Primero llama a /init"})
+
+    def test_config_with_an_invalid_interval_answers_400_and_keeps_the_old_one(self):
+        self.init({"spawnInterval": 4})
+        for body in ({}, {"spawnInterval": 0}, {"spawnInterval": "abc"}, {"spawnInterval": None}, []):
+            answer = self.client.post("/config", json=body)
+            self.assertEqual(answer.status_code, 400, body)
+            self.assertEqual(answer.get_json(), {"message": INVALID})
+            self.assertEqual(city_server.model.spawn_interval, 4)
+
     def test_cors_only_allows_the_vite_page(self):
         self.init()
         allowed = self.client.get("/getCity", headers={"Origin": "http://localhost:5173"})

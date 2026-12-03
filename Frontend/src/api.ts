@@ -128,3 +128,11 @@ export function getCity(): Promise<CityData> {
 export function update(): Promise<UpdateData> {
     return request('update');
 }
+
+export function setSpawnInterval(spawnInterval: number): Promise<{ spawnInterval: number }> {
+    return request('config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ spawnInterval }),
+    });
+}
