@@ -96,7 +96,7 @@ docker compose run --rm backend python -m unittest discover -s tests -t .
 
 ## Equipo
 
-- Leonardo Flores Mendoza
+- Leonardo André Flores Mendoza
 - Gonzalo Zamarrón Orrantia
 
 ## Créditos
