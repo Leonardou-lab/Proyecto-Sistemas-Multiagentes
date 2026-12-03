@@ -11,9 +11,29 @@ YELLOW_STEPS = 2
 # lo minimo que dura un verde antes de poder cortarlo
 MIN_GREEN_STEPS = 3
 
+class CarState(str, Enum):
+    DRIVING = "driving"
+    WAITING_LIGHT = "waiting_light"
+    WAITING_CAR = "waiting_car"
+    WAITING_CROSSING = "waiting_crossing"
+    ARRIVED = "arrived"
+
+@dataclass(frozen=True)
+class Perception:
+    position: Coord
+    next_cell: "Coord | None"
+    next_is_destination: bool
+    car_ahead: "Car | None"
+    light_ahead: "TrafficLight | None"
+    light_here: "TrafficLight | None"
+    next_is_crossing: bool
+    car_after_crossing: "Car | None"
+
 class Car(CellAgent):
     """
-    Agent that moves randomly.
+    Coche con capas de subsuncion. En cada step revisa las capas en orden y
+    hace la primera que aplica: llegar, semaforo, no chocar, no bloquear el
+    cruce y seguir la ruta. La capa 2 (rebasar y recalcular ruta) va en G08.
     """
     def __init__(self, model, cell, destination):
         """
@@ -27,6 +47,9 @@ class Car(CellAgent):
         self.destination = destination
         self.path = []
         self.age = 0
+        self.state = CarState.DRIVING
+        self.waiting_steps = 0      # todos los steps que ha esperado
+        self.consecutive_wait = 0   # los que lleva esperando seguidos
         self.plan_route(avoid_traffic=True)
 
     @property
@@ -40,21 +63,97 @@ class Car(CellAgent):
         self.path = path[1:]
         return True
 
+    # junta todo lo que el coche ve en este step
+    def perceive(self):
+        model = self.model
+        next_cell = self.path[0] if self.path else None
+        after = self.path[1] if len(self.path) > 1 else None
+        is_crossing = next_cell in model.crossings
+        return Perception(
+            position=self.position,
+            next_cell=next_cell,
+            next_is_destination=next_cell == self.destination,
+            car_ahead=model.car_at(next_cell),
+            light_ahead=model.light_at(next_cell),
+            light_here=model.light_at(self.position),
+            next_is_crossing=is_crossing,
+            car_after_crossing=model.car_at(after) if is_crossing else None,
+        )
+
     def step(self):
         """ 
         Determines the new direction it will take, and then moves
         """
-        #por ahora solo avanza si la siguiente celda esta libre, los semaforos y los cruces llegan en g06
         self.age += 1
-        if self.path and self.model.car_at(self.path[0]) is None:
-            self._advance(self.path[0])
+        perception = self.perceive()
+        # revisa las capas en orden y se queda con la primera que actua
+        for layer in (
+            self._arrive,
+            self._obey_traffic_light,
+            self._avoid_collision,
+            self._keep_crossing_clear,
+            self._follow_route,
+        ):
+            if layer(perception):
+                break
+
+    # capa 0: si lo que sigue es su destino y esta libre, entra
+    def _arrive(self, p):
+        if not p.next_is_destination or p.car_ahead is not None:
+            return False
+        self._advance(p.next_cell)
+        return True
+
+    # capa 1: solo entra al semaforo en verde, y no sale de el en rojo
+    def _obey_traffic_light(self, p):
+        entering_without_green = p.light_ahead is not None and p.light_ahead.state != LightState.GREEN
+        leaving_on_red = (
+            p.light_here is not None
+            and p.light_here.state == LightState.RED
+            and p.light_ahead is None
+        )
+        if entering_without_green or leaving_on_red:
+            self._wait(CarState.WAITING_LIGHT)
+            return True
+        return False
+
+    # capa 3: si hay un coche enfrente, frena
+    def _avoid_collision(self, p):
+        if p.car_ahead is not None:
+            self._wait(CarState.WAITING_CAR)
+            return True
+        return False
+
+    # capa 4: no se mete al cruce si no va a poder salir
+    def _keep_crossing_clear(self, p):
+        if p.next_is_crossing and p.car_after_crossing is not None:
+            self._wait(CarState.WAITING_CROSSING)
+            return True
+        return False
+
+    # capa 5: avanza a la siguiente celda de su ruta
+    def _follow_route(self, p):
+        if p.next_cell is None:
+            self._wait(CarState.WAITING_CAR)
+            return True
+        self._advance(p.next_cell)
+        return True
+
+    def _wait(self, state):
+        self.state = state
+        self.waiting_steps += 1
+        self.consecutive_wait += 1
 
     def _advance(self, coord):
         self._move_to(coord)
         self.path.pop(0)
+        self.consecutive_wait = 0
         if coord == self.destination:
+            self.state = CarState.ARRIVED
             self.model.register_arrival(self)
             self.remove()
+        else:
+            self.state = CarState.DRIVING
 
     def _move_to(self, coord):
         self.model.move_car(self, self.position, coord)
