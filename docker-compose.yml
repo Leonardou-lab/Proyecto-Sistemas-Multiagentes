@@ -1,0 +1,13 @@
+#levanta el servidor y la visualizacion con: docker compose up --build
+services:
+  backend:
+    build: ./Backend
+    ports:
+      - "8585:8585"
+
+  frontend:
+    build: ./Frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
