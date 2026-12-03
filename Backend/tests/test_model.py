@@ -2,6 +2,8 @@
 import unittest
 import warnings
 
+import networkx as nx
+
 from traffic_base.agent import Car, Destination, LightState, Obstacle, Road, TrafficLight
 from traffic_base.city_map import build_road_graph, crossing_cells
 from traffic_base.model import CityModel
@@ -157,6 +159,131 @@ class SpawnTest(unittest.TestCase):
         self.assertEqual(destinations(1), destinations(1))
         chosen = {d for seed in range(1, 6) for d in destinations(seed)}
         self.assertGreater(len(chosen), 1)
+
+
+
+def path_cost(graph, path, weight=None):
+    weight = weight or (lambda u, v, data: data["weight"])
+    return sum(weight(u, v, graph[u][v]) for u, v in zip(path, path[1:]))
+
+
+class NavigationTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model = CityModel(seed=1)
+
+    def test_route_goes_along_the_graph_from_start_to_goal(self):
+        model = self.model
+        for corner in model.layout.spawn_points:
+            for goal in model.destinations:
+                path = model.navigator.route(corner, goal)
+                self.assertEqual((path[0], path[-1]), (corner, goal))
+                self.assertTrue(all(model.graph.has_edge(u, v) for u, v in zip(path, path[1:])))
+
+    def test_route_is_the_cheapest_one(self):
+        model = self.model
+        for corner in model.layout.spawn_points:
+            for goal in model.destinations:
+                path = model.navigator.route(corner, goal)
+                self.assertAlmostEqual(path_cost(model.graph, path), nx.dijkstra_path_length(model.graph, corner, goal))
+
+    def test_avoid_traffic_makes_occupied_cells_cost_four_more(self):
+        model = CityModel(seed=1)
+        free_corners(model)
+        corner, goal = model.layout.spawn_points[0], model.destinations[0]
+        plain = model.navigator.route(corner, goal)
+        for cell in plain[3:8]:
+            model.occupancy[cell] = Car(model, model.grid[cell], goal)
+        self.assertEqual(model.navigator.route(corner, goal), plain)
+        detour = model.navigator.route(corner, goal, avoid_traffic=True)
+        penalty = lambda u, v, data: data["weight"] + (4 if v in model.occupancy else 0)
+        self.assertNotEqual(detour, plain)
+        self.assertAlmostEqual(
+            path_cost(model.graph, detour, penalty),
+            nx.dijkstra_path_length(model.graph, corner, goal, weight=penalty),
+        )
+        new_car = Car(model, model.grid[corner], goal)
+        self.assertEqual(new_car.path, detour[1:])
+
+    def test_each_occupied_cell_costs_four_more(self):
+        #rodear las 2 celdas cuesta 6.5 mas y pasar por ellas 8, rodear las 5 cuesta 21.5 mas y pasar por ellas 20
+        scenarios = (
+            ((3, 26), [(10, 27), (9, 27)], True),
+            ((3, 10), [(15, 12), (14, 12), (13, 12), (12, 11), (11, 11)], False),
+        )
+        for goal, cells, goes_around in scenarios:
+            model = CityModel(seed=1)
+            free_corners(model)
+            for cell in cells:
+                model.occupancy[cell] = Car(model, model.grid[cell], goal)
+            route = model.navigator.route((0, 0), goal, avoid_traffic=True)
+            self.assertEqual(not set(cells) & set(route), goes_around, f"destino {goal}")
+
+    def test_route_is_none_when_the_goal_cannot_be_reached(self):
+        model = self.model
+        self.assertIsNone(model.navigator.route(model.destinations[0], model.layout.spawn_points[0]))
+        obstacle = sorted(model.layout.obstacles)[0]
+        self.assertIsNone(model.navigator.route(model.layout.spawn_points[0], obstacle))
+
+    def test_new_car_gets_its_route_without_its_own_cell(self):
+        model = CityModel(seed=1)
+        for corner, car in model.occupancy.items():
+            self.assertEqual(car.path, model.navigator.route(corner, car.destination, avoid_traffic=True)[1:])
+
+    def test_move_car_refuses_an_occupied_cell(self):
+        model = CityModel(seed=1)
+        first, second = model.layout.spawn_points[:2]
+        car = model.car_at(first)
+        with self.assertRaises(RuntimeError):
+            model.move_car(car, first, second)
+        self.assertIs(model.car_at(first), car)
+
+    def test_a_car_alone_takes_one_step_per_cell_of_its_route(self):
+        model = CityModel(seed=1, spawn_interval=1000)
+        free_corners(model)
+        car = Car(model, model.grid[(0, 34)], (3, 10))
+        model.occupancy[(0, 34)] = car
+        self.assertEqual(len(car.path), 25)
+        for _ in range(25):
+            model.step()
+        self.assertEqual(model.arrived, 1)
+        self.assertEqual(model.trip_steps, [25])
+        self.assertIsNone(car.cell)
+        self.assertNotIn(car, model.agents)
+        self.assertEqual(model.occupancy, {})
+
+    def test_cars_reach_their_destination_and_leave(self):
+        model = CityModel(seed=1)
+        first_cars = list(model.cars)
+        for _ in range(300):
+            model.step()
+        self.assertGreater(model.arrived, 0)
+        self.assertEqual(len(model.trip_steps), model.arrived)
+        arrived = [car for car in first_cars if car not in model.agents]
+        self.assertTrue(arrived)
+        for car in arrived:
+            self.assertIsNone(car.cell)
+            self.assertNotIn(car, model.cars)
+
+    def test_cars_never_share_a_cell_and_only_move_along_the_graph(self):
+        for seed in (1, 2, 3):
+            model = CityModel(seed=seed, spawn_interval=2)
+            for _ in range(200):
+                before = {car.unique_id: car.position for car in model.cars}
+                model.step()
+                for car in model.cars:
+                    self.assertIs(model.occupancy[car.position], car, f"semilla {seed}")
+                    old = before.get(car.unique_id)
+                    if old is not None and old != car.position:
+                        self.assertTrue(model.graph.has_edge(old, car.position), f"{old} -> {car.position}")
+
+    def test_spawn_skips_a_car_without_route(self):
+        model = CityModel(seed=1)
+        free_corners(model)
+        model.navigator.route = lambda *args, **kwargs: None
+        self.assertEqual(model.spawn_cars(), 0)
+        self.assertEqual(model.occupancy, {})
+        self.assertEqual(len(model.agents.select(agent_type=Car)), 0)
 
 
 if __name__ == "__main__":

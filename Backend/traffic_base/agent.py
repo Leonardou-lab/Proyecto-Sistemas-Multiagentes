@@ -25,12 +25,40 @@ class Car(CellAgent):
         super().__init__(model)
         self.cell = cell
         self.destination = destination
+        self.path = []
+        self.age = 0
+        self.plan_route(avoid_traffic=True)
+
+    @property
+    def position(self):
+        return self.cell.coordinate
+
+    def plan_route(self, avoid_traffic=False):
+        path = self.model.navigator.route(self.position, self.destination, avoid_traffic)
+        if path is None:
+            return False
+        self.path = path[1:]
+        return True
 
     def step(self):
         """ 
         Determines the new direction it will take, and then moves
         """
-        pass
+        #por ahora solo avanza si la siguiente celda esta libre, los semaforos y los cruces llegan en g06
+        self.age += 1
+        if self.path and self.model.car_at(self.path[0]) is None:
+            self._advance(self.path[0])
+
+    def _advance(self, coord):
+        self._move_to(coord)
+        self.path.pop(0)
+        if coord == self.destination:
+            self.model.register_arrival(self)
+            self.remove()
+
+    def _move_to(self, coord):
+        self.model.move_car(self, self.position, coord)
+        self.cell = self.model.grid[coord]
 
 class LightState(str, Enum):
     """Colores del semaforo. Hereda de str para poder mandarlo directo en el JSON."""

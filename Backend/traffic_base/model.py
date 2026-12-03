@@ -3,6 +3,8 @@ from mesa.discrete_space import OrthogonalMooreGrid
 from .agent import *
 from pathlib import Path
 
+import networkx as nx
+
 from .city_map import DIRECTION_VECTORS, Coord, build_road_graph, crossing_cells, intersections, light_groups, load_layout
 
 #los archivos de la ciudad se buscan desde este archivo, asi funciona aunque se corra desde otra carpeta
@@ -10,6 +12,33 @@ CITY_FILES = Path(__file__).resolve().parent.parent / "city_files"
 DEFAULT_MAP = CITY_FILES / "2025_base.txt"
 DEFAULT_DICTIONARY = CITY_FILES / "mapDictionary.json"
 APPROACH_LENGTH = 5
+TRAFFIC_PENALTY = 4
+
+
+class Navigator:
+    def __init__(self, graph, model):
+        self.graph = graph
+        self.model = model
+
+    @staticmethod
+    def _manhattan(a, b):
+        return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+    #busca la ruta mas barata con a*, la distancia manhattan le dice que tan lejos queda la meta
+    #con avoid_traffic cada celda ocupada cuesta 4 mas, asi la ruta prefiere calles vacias
+    #regresa none si no se puede llegar
+    def route(self, start, goal, avoid_traffic=False):
+        if avoid_traffic:
+            occupancy = self.model.occupancy
+
+            def weight(_u, v, data):
+                return data["weight"] + (TRAFFIC_PENALTY if v in occupancy else 0)
+        else:
+            weight = "weight"
+        try:
+            return nx.astar_path(self.graph, start, goal, heuristic=self._manhattan, weight=weight)
+        except (nx.NetworkXNoPath, nx.NodeNotFound):
+            return None
 
 
 class CityModel(Model):
@@ -54,11 +83,14 @@ class CityModel(Model):
         self.graph = build_road_graph(self.layout)
         #las celdas de cruce, ahi un coche no se debe quedar parado
         self.crossings = crossing_cells(self.graph)
+        self.navigator = Navigator(self.graph, self)
         #que coche esta en cada celda, asi saber si una celda esta ocupada es inmediato y no hay que revisar los agentes de todo el grid
         self.occupancy: dict[Coord, Car] = {}
         self.spawn_interval = spawn_interval
         self.destinations = sorted(self.layout.destinations)
         self.spawned = 0
+        self.arrived = 0
+        self.trip_steps = []
         self.stop_reason = None
 
         self.running = True
@@ -115,6 +147,21 @@ class CityModel(Model):
     def light_at(self, coord):
         return self.lights_by_cell.get(coord)
 
+    @property
+    def cars(self):
+        return list(self.occupancy.values())
+
+    def move_car(self, car, old, new):
+        if new in self.occupancy:
+            raise RuntimeError(f"Choque: el coche {car.unique_id} quiso entrar a {new}, que está ocupada")
+        del self.occupancy[old]
+        self.occupancy[new] = car
+
+    def register_arrival(self, car):
+        self.occupancy.pop(car.position, None)
+        self.arrived += 1
+        self.trip_steps.append(car.age)
+
     #pone un coche en cada esquina libre con un destino al azar, regresa cuantos puso
     def spawn_cars(self):
         added = 0
@@ -123,6 +170,9 @@ class CityModel(Model):
                 continue
             destination = self.random.choice(self.destinations)
             car = Car(self, self.grid[corner], destination)
+            if not car.path:
+                car.remove()
+                continue
             self.occupancy[corner] = car
             self.spawned += 1
             added += 1
