@@ -59,7 +59,7 @@ class CityModel(Model):
     """
 
     #este parametro ya no se usa porque los coches van a salir de las esquinas, se queda para no romper el servidor
-    def __init__(self, N=None, seed=42, spawn_interval=10, smart_lights=True, traffic_aware_routing=True):
+    def __init__(self, N=None, seed=42, spawn_interval=10, smart_lights=True, traffic_aware_routing=True, max_steps=None):
 
         #en esta version de mesa seed ya esta deprecado, rng recibe la misma semilla
         super().__init__(rng=seed)
@@ -77,6 +77,7 @@ class CityModel(Model):
         self.controllers: list[IntersectionController] = []
         self.smart_lights = smart_lights
         self.traffic_aware_routing = traffic_aware_routing
+        self.max_steps = max_steps
 
         self.width = self.layout.width
         self.height = self.layout.height
@@ -212,3 +213,6 @@ class CityModel(Model):
             pending = deferred
         if self.steps % self.spawn_interval == 0:
             self.spawn_cars()
+        if self.max_steps is not None and self.steps >= self.max_steps:
+            self.running = False
+            self.stop_reason = self.stop_reason or f"Se alcanzó el tope de {self.max_steps} steps"

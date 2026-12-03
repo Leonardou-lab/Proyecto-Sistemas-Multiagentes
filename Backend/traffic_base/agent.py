@@ -48,6 +48,7 @@ class Car(CellAgent):
         super().__init__(model)
         self.cell = cell
         self.destination = destination
+        self.direction = model.layout.roads.get(cell.coordinate)
         self.path = []
         self.age = 0
         self.state = CarState.DRIVING
@@ -221,6 +222,8 @@ class Car(CellAgent):
     def _move_to(self, coord):
         self.model.move_car(self, self.position, coord)
         self.cell = self.model.grid[coord]
+        # al entrar al destino ya no hay calle, se queda con la direccion que traia
+        self.direction = self.model.layout.roads.get(coord, self.direction)
 
 class LightState(str, Enum):
     """Colores del semaforo. Hereda de str para poder mandarlo directo en el JSON."""

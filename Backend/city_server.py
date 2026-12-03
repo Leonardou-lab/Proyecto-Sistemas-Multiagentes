@@ -1,150 +1,136 @@
-# TC2008B. Sistemas Multiagentes y Gráficas Computacionales
-# Python flask server to interact with webGL.
-# Octavio Navarro. 2024
+# Servidor Flask que une el modelo de Mesa con la visualizacion en WebGL
+# Basado en el servidor del proyecto base de Octavio Navarro (2024)
+# Las rutas estan explicadas en docs/api.md
+# Se corre desde Backend/: python city_server.py
 
 import os
-from flask import Flask, request, jsonify
-from flask_cors import CORS, cross_origin
-from traffic_base.agent import *
+from threading import Lock
+
+from flask import Flask, jsonify, request
+from flask_cors import CORS
+
 from traffic_base.model import CityModel
 
-# Size of the board:
-number_agents = 10
-width = 28
-height = 28
-cityModel = None
-currentStep = 0
+app = Flask("Traffic simulation")
+CORS(app, origins=["http://localhost:5173", "http://127.0.0.1:5173"])
 
-# This application will be used to interact with WebGL
-app = Flask("Traffic example")
-cors = CORS(app, origins=["http://localhost"])
+model = None
+# para que dos peticiones no muevan el modelo al mismo tiempo
+model_lock = Lock()
 
 
-# This route will be used to send the parameters of the simulation to the server.
-# The servers expects a POST request with the parameters in a.json.
-@app.route("/init", methods=["GET", "POST"])
-@cross_origin()
-def initModel():
-    global currentStep, cityModel, number_agents, width, height
-
-    if request.method == "POST":
-        try:
-            number_agents = int(request.json.get("NAgents"))
-            width = int(request.json.get("width"))
-            height = int(request.json.get("height"))
-            currentStep = 0
-
-        except Exception as e:
-            print(e)
-            return jsonify({"message": "Error initializing the model"}), 500
-
-    print(f"Model parameters:{number_agents, width, height}")
-
-    # Create the model using the parameters sent by the application
-    cityModel = CityModel(number_agents)
-
-    # Return a message to saying that the model was created successfully
-    return jsonify(
-        {"message": f"Parameters recieved, model initiated.\nSize: {width}x{height}"}
-    )
+def parse_options(params):
+    """Pasa el cuerpo de /init a los parametros de CityModel, truena con ValueError si algo no sirve."""
+    if not isinstance(params, dict):
+        raise ValueError("el cuerpo no es un objeto")
+    options = {
+        "seed": int(params.get("seed", 42)),
+        "spawn_interval": int(params.get("spawnInterval", 10)),
+        "smart_lights": params.get("smartLights", True),
+        "traffic_aware_routing": params.get("trafficAwareRouting", True),
+        "max_steps": None if params.get("maxSteps") is None else int(params["maxSteps"]),
+    }
+    if options["spawn_interval"] < 1 or (options["max_steps"] is not None and options["max_steps"] < 1):
+        raise ValueError("spawnInterval y maxSteps tienen que ser 1 o mas")
+    if not isinstance(options["smart_lights"], bool) or not isinstance(options["traffic_aware_routing"], bool):
+        raise ValueError("smartLights y trafficAwareRouting tienen que ser true o false")
+    return options
 
 
-# This route will be used to get the positions of the agents
-@app.route("/getAgents", methods=["GET"])
-@cross_origin()
-def getAgents():
-    global cityModel
-
-    if request.method == "GET":
-        # Get the positions of the agents and return them to WebGL in JSON.json.t.
-        # Note that the positions are sent as a list of dictionaries, where each dictionary has the id and position of an agent.
-        # The y coordinate is set to 1, since the agents are in a 3D world. The z coordinate corresponds to the row (y coordinate) of the grid in mesa.
-        try:
-            agentCells = cityModel.grid.all_cells.select(
-                lambda cell: any(isinstance(obj, Car) for obj in cell.agents)
-            ).cells
-            # print(f"CELLS: {agentCells}")
-
-            agents = [
-                (cell.coordinate, agent)
-                for cell in agentCells
-                for agent in cell.agents
-                if isinstance(agent, Car)
-            ]
-            # print(f"AGENTS: {agents}")
-
-            agentPositions = [
-                {"id": str(a.unique_id), "x": coordinate[0], "y": 1, "z": coordinate[1]}
-                for (coordinate, a) in agents
-            ]
-            # print(f"AGENT POSITIONS: {agentPositions}")
-
-            return jsonify({"positions": agentPositions})
-        except Exception as e:
-            print(e)
-            return jsonify({"message": "Error with the agent positions"}), 500
+def model_missing():
+    return jsonify({"message": "Primero llama a /init"}), 409
 
 
-# This route will be used to get the positions of the obstacles
-@app.route("/getObstacles", methods=["GET"])
-@cross_origin()
-def getObstacles():
-    global cityModel
-
-    if request.method == "GET":
-        try:
-            # Get the positions of the obstacles and return them to WebGL in JSON.json.t.
-            # Same as before, the positions are sent as a list of dictionaries, where each dictionary has the id and position of an obstacle.
-
-            obstacleCells = cityModel.grid.all_cells.select(
-                lambda cell: any(isinstance(obj, Obstacle) for obj in cell.agents)
-            )
-            # print(f"CELLS: {agentCells}")
-
-            agents = [
-                (cell.coordinate, agent)
-                for cell in obstacleCells
-                for agent in cell.agents
-                if isinstance(agent, Obstacle)
-            ]
-            # print(f"AGENTS: {agents}")
-
-            obstaclePositions = [
-                {"id": str(a.unique_id), "x": coordinate[0], "y": 1, "z": coordinate[1]}
-                for (coordinate, a) in agents
-            ]
-            # print(f"OBSTACLE POSITIONS: {obstaclePositions}")
-
-            return jsonify({"positions": obstaclePositions})
-        except Exception as e:
-            print(e)
-            return jsonify({"message": "Error with obstacle positions"}), 500
+def cars_payload():
+    return [
+        {
+            "id": str(car.unique_id),
+            "x": car.position[0],
+            "z": car.position[1],
+            "direction": car.direction,
+            "state": car.state.value,
+            "destination": {"x": car.destination[0], "z": car.destination[1]},
+        }
+        for car in model.cars
+    ]
 
 
-# This route will be used to update the model
+def lights_payload():
+    return [{"id": group.group_id, "state": group.state.value} for group in model.groups]
+
+
+@app.route("/init", methods=["POST"])
+def init_model():
+    global model
+    try:
+        options = parse_options(request.get_json(silent=True) or {})
+    except (TypeError, ValueError):
+        return jsonify({"message": "Parámetros inválidos"}), 400
+    with model_lock:
+        model = CityModel(**options)
+    return jsonify({"message": "Modelo creado", "width": model.width, "height": model.height, "options": options})
+
+
+@app.route("/getCity", methods=["GET"])
+def get_city():
+    if model is None:
+        return model_missing()
+    layout = model.layout
+    return jsonify({
+        "width": model.width,
+        "height": model.height,
+        "roads": [
+            {"x": x, "z": z, "direction": direction, "isLight": (x, z) in layout.lights}
+            for (x, z), direction in sorted(layout.roads.items())
+        ],
+        "obstacles": [{"x": x, "z": z} for x, z in sorted(layout.obstacles)],
+        "destinations": [{"x": x, "z": z} for x, z in sorted(layout.destinations)],
+        "spawnPoints": [{"x": x, "z": z} for x, z in layout.spawn_points],
+        "lightGroups": [
+            {
+                "id": group.group_id,
+                "direction": group.direction,
+                "cells": [{"x": light.cell.coordinate[0], "z": light.cell.coordinate[1]} for light in group.lights],
+                "state": group.state.value,
+            }
+            for group in model.groups
+        ],
+    })
+
+
 @app.route("/update", methods=["GET"])
-@cross_origin()
-def updateModel():
-    global currentStep, cityModel
-    if request.method == "GET":
-        try:
-            # Update the model and return a message to WebGL saying that the model was updated successfully
-            cityModel.step()
-            currentStep += 1
-            return jsonify(
-                {
-                    "message": f"Model updated to step {currentStep}.",
-                    "currentStep": currentStep,
-                }
-            )
-        except Exception as e:
-            print(e)
-            return jsonify({"message": "Error during step."}), 500
+def update_model():
+    if model is None:
+        return model_missing()
+    with model_lock:
+        if model.running:
+            model.step()
+        return jsonify({
+            "currentStep": model.steps,
+            "running": model.running,
+            "cars": cars_payload(),
+            "lights": lights_payload(),
+        })
+
+
+@app.route("/getCars", methods=["GET"])
+def get_cars():
+    if model is None:
+        return model_missing()
+    with model_lock:
+        return jsonify({"cars": cars_payload()})
+
+
+@app.route("/getLights", methods=["GET"])
+def get_lights():
+    if model is None:
+        return model_missing()
+    with model_lock:
+        return jsonify({"lights": lights_payload()})
 
 
 if __name__ == "__main__":
-    # Run the flask server in port 8585
     host = os.environ.get("FLASK_HOST", "localhost")
     port = int(os.environ.get("FLASK_PORT", "8585"))
-    debug = os.environ.get("FLASK_DEBUG", "true").lower() in ("1", "true", "yes")
+    debug = os.environ.get("FLASK_DEBUG", "false").lower() in ("1", "true", "yes")
     app.run(host=host, port=port, debug=debug)
