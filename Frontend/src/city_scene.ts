@@ -183,9 +183,13 @@ export class CityScene extends Scene {
 
     private drawCars(viewProjection: Mat4): void {
         for (const car of this.fleet.update(performance.now())) {
-            this.drawMesh('car', car.bodyMatrix(), viewProjection, {
+            const body = car.bodyMatrix();
+            this.drawMesh('car', body, viewProjection, {
                 u_tint: car.color, u_shininess: 90, u_specularStrength: 0.6,
             });
+            for (const wheel of car.wheelMatrices(body)) {
+                this.drawMesh('wheel', wheel, viewProjection, { u_shininess: 10, u_specularStrength: 0.1 });
+            }
         }
     }
 

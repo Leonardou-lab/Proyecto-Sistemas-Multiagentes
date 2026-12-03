@@ -11,6 +11,18 @@ import type { Vec3Tuple } from './geometry.ts';
 export const CAR_SCALE = 0.085;
 // el rumbo termina de girar antes que la posicion, asi la vuelta se ve natural
 const TURN_LEAD = 1.6;
+// ruedas, en unidades del modelo del coche
+const WHEEL_RADIUS = 0.78;
+const WHEEL_WIDTH = 0.9;
+const WHEEL_OFFSETS: Vec3Tuple[] = [
+    [2.95, WHEEL_RADIUS, 2.05],     // delantera izquierda
+    [2.95, WHEEL_RADIUS, -2.05],    // delantera derecha
+    [-2.75, WHEEL_RADIUS, 2.05],    // trasera izquierda
+    [-2.75, WHEEL_RADIUS, -2.05],   // trasera derecha
+];
+// cuanto pueden voltear las delanteras en una vuelta
+const MAX_STEER = 0.55;
+const STEER_GAIN = 2.5;
 
 const CAR_COLORS: Color[] = [
     [0.78, 0.1, 0.12, 1], [0.1, 0.32, 0.72, 1], [0.92, 0.92, 0.9, 1], [0.12, 0.12, 0.14, 1],
@@ -34,6 +46,8 @@ export class CarVisual {
     heading: number;
     scale = 0;
     leaving = false;
+    wheelAngle = 0;
+    steer = 0;
 
     private from: Vec3Tuple;
     private to: Vec3Tuple;
@@ -86,9 +100,15 @@ export class CarVisual {
 
     update(now: number): void {
         const t = Math.min(Math.max((now - this.start) / this.duration, 0), 1);
+        const previous = this.position;
         this.position = [lerp(this.from[0], this.to[0], t), ROAD_Y, lerp(this.from[2], this.to[2], t)];
         this.heading = lerp(this.headingFrom, this.headingTo, Math.min(t * TURN_LEAD, 1));
         this.scale = lerp(this.scaleFrom, this.scaleTo, t);
+        const turnLeft = (this.headingTo - this.heading) * STEER_GAIN;
+        this.steer = Math.max(-MAX_STEER, Math.min(MAX_STEER, turnLeft));
+        // la rueda gira lo que avanzo el coche entre su radio (s = r * angulo)
+        const travelled = Math.hypot(this.position[0] - previous[0], this.position[2] - previous[2]);
+        this.wheelAngle += travelled / (WHEEL_RADIUS * CAR_SCALE);
     }
 
     // carroceria = T(posicion) * Ry(rumbo) * S(escala), se aplica de derecha a izquierda
@@ -97,6 +117,24 @@ export class CarVisual {
         let world = M4.scale(V3.create(s, s, s));
         world = M4.multiply(M4.rotationY(this.heading), world);
         return M4.multiply(M4.translation(V3.create(...this.position)), world);
+    }
+
+    // rueda = carroceria * T(posicion de la rueda) * Ry(direccion) * Ry(90) * Rx(giro) * S(rueda),
+    // asi la rueda hereda la posicion y el rumbo del coche,
+    // Ry(90) pone el eje de la rueda a lo ancho del coche y Rx positivo la hace rodar hacia adelante,
+    // Ry(direccion) solo va en las delanteras para que volteen en las vueltas
+    wheelMatrices(body: Mat4): Mat4[] {
+        return WHEEL_OFFSETS.map((offset, index) => {
+            const isFront = index < 2;
+            let local = M4.scale(V3.create(WHEEL_WIDTH * WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_RADIUS));
+            local = M4.multiply(M4.rotationX(this.wheelAngle), local);
+            local = M4.multiply(M4.rotationY(Math.PI / 2), local);
+            if (isFront) {
+                local = M4.multiply(M4.rotationY(this.steer), local);
+            }
+            local = M4.multiply(M4.translation(V3.create(...offset)), local);
+            return M4.multiply(body, local);
+        });
     }
 }
 
