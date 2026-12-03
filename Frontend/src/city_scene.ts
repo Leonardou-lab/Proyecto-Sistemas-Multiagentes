@@ -8,8 +8,9 @@ import type { Color } from '../libs/color.ts';
 import { ObjLoader, type ObjArrays } from '../libs/obj_loader.ts';
 import { Scene } from '../libs/scene_multi_shader.ts';
 import { MATERIAL, tagMaterial, toTwglArrays, type RGB, type Vec3Tuple } from './geometry.ts';
-import type { CityData } from './api.ts';
-import { buildCity } from './city_builder.ts';
+import type { CityData, UpdateData } from './api.ts';
+import { buildCity, CityFrame } from './city_builder.ts';
+import { CarFleet } from './car_visual.ts';
 
 import vsCityGLSL from '../assets/shaders/vs_city.glsl?raw';
 import fsCityGLSL from '../assets/shaders/fs_city.glsl?raw';
@@ -116,9 +117,12 @@ function loadMarker(): ObjArrays {
 
 export class CityScene extends Scene {
     camera: Camera3D;
+    stepDuration = 400;         // ms que tarda en animarse cada step
     private time = 0;
     private hasCity = false;
     private markers: Vec3Tuple[] = [];
+    private frame: CityFrame | null = null;
+    private readonly fleet = new CarFleet();
 
     constructor(gl: WebGL2RenderingContext) {
         super(gl, { city: { vs: vsCityGLSL, fs: fsCityGLSL } });
@@ -151,6 +155,7 @@ export class CityScene extends Scene {
             this.drawMesh('cityBase', M4.identity(), viewProjection, { u_shininess: 12, u_specularStrength: 0.15 });
             this.drawMesh('buildings', M4.identity(), viewProjection, { u_shininess: 20, u_specularStrength: 0.2, u_windows: 1 });
             this.drawMarkers(viewProjection);
+            this.drawCars(viewProjection);
         } else {
             this.drawPreview(viewProjection);
         }
@@ -161,11 +166,27 @@ export class CityScene extends Scene {
         this.addObject('cityBase', 'city', built.base, [1, 1, 1, 1]);
         this.addObject('buildings', 'city', built.buildings, [1, 1, 1, 1]);
         this.markers = built.destinationMarkers;
+        this.frame = new CityFrame(city.width, city.height);
         this.camera.target = { x: built.center[0], y: 0, z: built.center[2] };
         this.camera.distance = CITY_CAMERA_DISTANCE;
         this.camera.elevation = CITY_CAMERA_ELEVATION;
         this.camera.azimuth = 0;
         this.hasCity = true;
+    }
+
+    // crea, mueve o despide los coches segun lo que mando el servidor en este step
+    applyUpdate(data: UpdateData, now: number): void {
+        if (this.frame) {
+            this.fleet.apply(data.cars, this.frame, now, this.stepDuration);
+        }
+    }
+
+    private drawCars(viewProjection: Mat4): void {
+        for (const car of this.fleet.update(performance.now())) {
+            this.drawMesh('car', car.bodyMatrix(), viewProjection, {
+                u_tint: car.color, u_shininess: 90, u_specularStrength: 0.6,
+            });
+        }
     }
 
     private drawMarkers(viewProjection: Mat4): void {
