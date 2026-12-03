@@ -7,7 +7,7 @@ import { Camera3D } from '../libs/camera3d.ts';
 import type { Color } from '../libs/color.ts';
 import { ObjLoader, type ObjArrays } from '../libs/obj_loader.ts';
 import { Scene } from '../libs/scene_multi_shader.ts';
-import { MATERIAL, tagMaterial, toTwglArrays, type RGB } from './geometry.ts';
+import { MATERIAL, tagMaterial, toTwglArrays, type RGB, type Vec3Tuple } from './geometry.ts';
 import type { CityData } from './api.ts';
 import { buildCity } from './city_builder.ts';
 
@@ -18,6 +18,7 @@ import carMtl from '../assets/models/car-2024-301.mtl?raw';
 import wheelObj from '../assets/models/wheel.obj?raw';
 import stoplightObj from '../assets/models/stoplight_1.obj?raw';
 import stoplightMtl from '../assets/models/stoplight_1.mtl?raw';
+import sphereObj from '../assets/models/sphere_smooth.obj?raw';
 
 // Kd de los materiales, sacados de los .mtl
 const CAR_BODY_KD: RGB = [0.800016, 0.044041, 0.088279];     // CarBodyMat
@@ -37,6 +38,10 @@ const SKY: Color = [0.12, 0.15, 0.22, 1];
 const NIGHT = 0.5;                  // 0 tarde, 1 noche
 const CITY_CAMERA_DISTANCE = 42;
 const CITY_CAMERA_ELEVATION = 0.95;
+const MARKER_COLOR: RGB = [0.2, 0.85, 0.9];
+const MARKER_SCALE = 0.13;
+const MARKER_BOB = 0.06;
+const MARKER_BOB_MS = 450;
 
 // Valores de la escena de prueba
 const PREVIEW_CAR_TINT: Color = [0.1, 0.32, 0.72, 1];
@@ -100,10 +105,20 @@ function loadStoplight(): ObjArrays {
     return arrays;
 }
 
+function loadMarker(): ObjArrays {
+    const arrays = new ObjLoader().loadObj(sphereObj);
+    const colors = arrays.a_color.data;
+    for (let i = 0; i < colors.length; i += 4) {
+        colors.splice(i, 4, ...MARKER_COLOR, MATERIAL.glow);
+    }
+    return arrays;
+}
+
 export class CityScene extends Scene {
     camera: Camera3D;
     private time = 0;
     private hasCity = false;
+    private markers: Vec3Tuple[] = [];
 
     constructor(gl: WebGL2RenderingContext) {
         super(gl, { city: { vs: vsCityGLSL, fs: fsCityGLSL } });
@@ -115,6 +130,7 @@ export class CityScene extends Scene {
         this.addObject('car', 'city', toTwglArrays(loadCar()), [1, 1, 1, 1]);
         this.addObject('wheel', 'city', toTwglArrays(loadWheel()), [1, 1, 1, 1]);
         this.addObject('stoplight', 'city', toTwglArrays(loadStoplight()), [1, 1, 1, 1]);
+        this.addObject('marker', 'city', toTwglArrays(loadMarker()), [1, 1, 1, 1]);
     }
 
     protected render(deltaTime: number): void {
@@ -133,6 +149,8 @@ export class CityScene extends Scene {
         this.setSceneUniforms();
         if (this.hasCity) {
             this.drawMesh('cityBase', M4.identity(), viewProjection, { u_shininess: 12, u_specularStrength: 0.15 });
+            this.drawMesh('buildings', M4.identity(), viewProjection, { u_shininess: 20, u_specularStrength: 0.2, u_windows: 1 });
+            this.drawMarkers(viewProjection);
         } else {
             this.drawPreview(viewProjection);
         }
@@ -141,11 +159,22 @@ export class CityScene extends Scene {
     setCity(city: CityData): void {
         const built = buildCity(city);
         this.addObject('cityBase', 'city', built.base, [1, 1, 1, 1]);
+        this.addObject('buildings', 'city', built.buildings, [1, 1, 1, 1]);
+        this.markers = built.destinationMarkers;
         this.camera.target = { x: built.center[0], y: 0, z: built.center[2] };
         this.camera.distance = CITY_CAMERA_DISTANCE;
         this.camera.elevation = CITY_CAMERA_ELEVATION;
         this.camera.azimuth = 0;
         this.hasCity = true;
+    }
+
+    private drawMarkers(viewProjection: Mat4): void {
+        const bob = Math.sin(this.time / MARKER_BOB_MS) * MARKER_BOB;
+        const scale = M4.scale(V3.create(MARKER_SCALE, MARKER_SCALE, MARKER_SCALE));
+        for (const [x, y, z] of this.markers) {
+            const world = M4.multiply(M4.translation(V3.create(x, y + bob, z)), scale);
+            this.drawMesh('marker', world, viewProjection, { u_shininess: 60 });
+        }
     }
 
     // Uniforms que son iguales para todos los objetos

@@ -1,12 +1,14 @@
 import type { Mat4 } from '../libs/3d-lib.ts';
 import type { CityData, Direction, GridCell, RoadCell } from './api.ts';
-import { MeshBuilder, placement, transformPoint, type MeshArrays, type RGB, type Vec3Tuple } from './geometry.ts';
+import { MATERIAL, MeshBuilder, placement, transformPoint, type MeshArrays, type RGB, type Vec3Tuple } from './geometry.ts';
 
 export const ROAD_Y = 0.02;
 export const SIDEWALK_Y = 0.07;
 const MARK_Y = ROAD_Y + 0.002;
 const GROUND_MARGIN = 2.5;
 const ARROW_EVERY = 4;
+const BUILDING_INSET = 0.08;
+const MARKER_Y = 0.6;
 
 export const CITY_COLORS = {
     ground: [0.16, 0.2, 0.17] as RGB,
@@ -17,12 +19,26 @@ export const CITY_COLORS = {
     stopLine: [0.95, 0.95, 0.92] as RGB,
     arrow: [0.55, 0.56, 0.6] as RGB,
     sidewalk: [0.5, 0.5, 0.49] as RGB,
+    destinationPad: [0.12, 0.5, 0.55] as RGB,
+    roofUnit: [0.35, 0.36, 0.38] as RGB,
 };
+
+const BUILDING_PALETTE: RGB[] = [
+    [0.62, 0.6, 0.57],
+    [0.72, 0.64, 0.5],
+    [0.66, 0.42, 0.33],
+    [0.42, 0.46, 0.52],
+    [0.8, 0.76, 0.66],
+    [0.4, 0.52, 0.52],
+    [0.55, 0.5, 0.6],
+];
 
 const OPPOSITE: Record<Direction, Direction> = { Up: 'Down', Down: 'Up', Left: 'Right', Right: 'Left' };
 
 export interface BuiltCity {
     base: MeshArrays;
+    buildings: MeshArrays;
+    destinationMarkers: Vec3Tuple[];
     center: Vec3Tuple;
 }
 
@@ -58,12 +74,18 @@ const key = (x: number, z: number): string => `${x},${z}`;
 export function buildCity(city: CityData): BuiltCity {
     const frame = new CityFrame(city.width, city.height);
     const roads = new Map(city.roads.map((road) => [key(road.x, road.z), road]));
+    const obstacles = new Set(city.obstacles.map((cell) => key(cell.x, cell.z)));
     const mesh = new MeshBuilder();
     addGround(mesh, frame);
     for (const road of city.roads) addRoadCell(mesh, frame, road, roads);
     for (const cell of [...city.obstacles, ...city.destinations]) addSidewalk(mesh, frame, cell);
+    for (const cell of city.destinations) addDestinationPad(mesh, frame, cell);
+    const buildings = new MeshBuilder();
+    for (const cell of city.obstacles) addBuilding(buildings, frame, cell, obstacles);
     return {
         base: mesh.toArrays(),
+        buildings: buildings.toArrays(),
+        destinationMarkers: city.destinations.map((cell) => frame.toWorld(cell, MARKER_Y)),
         center: [(city.width - 1) / 2, 0, (city.height - 1) / 2],
     };
 }
@@ -125,4 +147,45 @@ function addArrow(mesh: MeshBuilder, world: Mat4): void {
 function addSidewalk(mesh: MeshBuilder, frame: CityFrame, cell: GridCell): void {
     const [x, , z] = frame.toWorld(cell);
     mesh.box([x - 0.5, 0, z - 0.5], [x + 0.5, SIDEWALK_Y, z + 0.5], CITY_COLORS.sidewalk);
+}
+
+function addDestinationPad(mesh: MeshBuilder, frame: CityFrame, cell: GridCell): void {
+    const [x, , z] = frame.toWorld(cell);
+    const y = SIDEWALK_Y + 0.003;
+    const half = 0.42;
+    mesh.quad([x - half, y, z - half], [x + half, y, z - half], [x + half, y, z + half], [x - half, y, z + half], [0, 1, 0], CITY_COLORS.destinationPad, MATERIAL.glow);
+}
+
+//los edificios van por lotes de 2 x 2 celdas, las celdas del mismo lote se juntan en un solo edificio sin hueco,
+//con la misma altura y el mismo color, que salen de un numero pseudoaleatorio del lote para que siempre salgan iguales,
+//hacia la calle o hacia otro lote el edificio se mete un poco y deja ver la banqueta, y algunos lotes llevan un tinaco
+function addBuilding(mesh: MeshBuilder, frame: CityFrame, cell: GridCell, obstacles: Set<string>): void {
+    const lotX = Math.floor(cell.x / 2);
+    const lotZ = Math.floor(cell.z / 2);
+    const sameLot = (dx: number, dz: number): boolean => {
+        const nx = cell.x + dx;
+        const nz = cell.z + dz;
+        return obstacles.has(key(nx, nz)) && Math.floor(nx / 2) === lotX && Math.floor(nz / 2) === lotZ;
+    };
+    const random = hash2(lotX, lotZ);
+    const height = 0.45 + random * random * 2.8;
+    const color = BUILDING_PALETTE[Math.floor(hash2(lotZ + 7, lotX + 3) * BUILDING_PALETTE.length)];
+
+    const [x, , z] = frame.toWorld(cell);
+    const minX = x - 0.5 + (sameLot(-1, 0) ? 0 : BUILDING_INSET);
+    const maxX = x + 0.5 - (sameLot(1, 0) ? 0 : BUILDING_INSET);
+    const minZ = z - 0.5 + (sameLot(0, 1) ? 0 : BUILDING_INSET);
+    const maxZ = z + 0.5 - (sameLot(0, -1) ? 0 : BUILDING_INSET);
+    const top = SIDEWALK_Y + height;
+    mesh.box([minX, SIDEWALK_Y, minZ], [maxX, top, maxZ], color);
+
+    const isLotCorner = cell.x % 2 === 0 && cell.z % 2 === 0;
+    if (isLotCorner && hash2(lotX + 11, lotZ + 5) > 0.45) {
+        mesh.box([x - 0.16, top, z - 0.16], [x + 0.16, top + 0.12, z + 0.16], CITY_COLORS.roofUnit);
+    }
+}
+
+function hash2(a: number, b: number): number {
+    const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return s - Math.floor(s);
 }
