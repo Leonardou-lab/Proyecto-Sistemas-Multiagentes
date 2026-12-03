@@ -86,12 +86,11 @@ docker compose run --rm backend python -m unittest discover -s tests -t .
 | `Backend/tests/` | Las pruebas |
 | `Frontend/src/` | La visualización en WebGL (TypeScript con Vite) |
 | `Frontend/assets/` | Los shaders y los modelos OBJ |
-| `docs/` | El informe, el contrato de la API y los resultados |
+| `docs/` | El informe, los resultados y el video |
 
 ## Documentos
 
 - [Informe](docs/informe.md)
-- [Contrato JSON entre el servidor y la visualización](docs/api.md)
 - [Resultados del experimento](docs/resultados.md)
 - [Video de la simulación](docs/video/simulacion-movilidad-urbana.mp4)
 

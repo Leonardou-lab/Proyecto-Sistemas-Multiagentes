@@ -1,5 +1,5 @@
 """
-Pruebas del servidor contra el contrato de docs/api.md.
+Pruebas de las rutas del servidor.
 Desde Backend/: python -m unittest discover -s tests -t . -v
 """
 

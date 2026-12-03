@@ -43,7 +43,7 @@ float hash(vec3 p) {
 }
 
 // Término difuso + especular de Phong para una luz (fórmulas de la actividad
-// 07_phong del curso: R = 2(N·L)N - L).
+// 07_phong del curso: R = 2(N*L)N - L).
 vec3 phong(vec3 N, vec3 V, vec3 L, vec3 lightColor, vec3 albedo) {
     float lambert = max(dot(N, L), 0.0);
     vec3 R = 2.0 * dot(N, L) * N - L;

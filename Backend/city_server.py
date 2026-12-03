@@ -1,6 +1,6 @@
 # Servidor Flask que une el modelo de Mesa con la visualizacion en WebGL
 # Basado en el servidor del proyecto base de Octavio Navarro (2024)
-# Las rutas estan explicadas en docs/api.md
+# Las rutas estan explicadas en el informe, seccion 5.2
 # Se corre desde Backend/: python city_server.py
 
 import os
