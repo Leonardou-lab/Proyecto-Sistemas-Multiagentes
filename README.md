@@ -75,18 +75,6 @@ Si lo tienes con Docker, las pruebas se corren así:
 docker compose run --rm backend python -m unittest discover -s tests -t .
 ```
 
-## Mandar el intento a la competencia
-
-Cuando la simulación se detiene porque ya no caben más coches, el servidor manda solo el intento al contest site del curso: coches en la calle (`current_cars`), coches que llegaron (`total_arrived`) y coches que han salido (`total_spawned`). Primero lo valida y, si pasa, lo guarda. El resultado sale en la terminal de `city_server.py`.
-
-El salón, el nombre del equipo y la dirección están al inicio de `Backend/traffic_base/model.py` (`CONTEST_CLASSROOM`, `CONTEST_TEAM` y `CONTEST_URL`). La dirección también se puede cambiar sin tocar el código:
-
-```bash
-CONTEST_URL=http://10.49.12.26:5000/api/ python city_server.py
-```
-
-Si el contest site no contesta, solo se avisa en la terminal y la simulación sigue. Las pruebas y el experimento no mandan nada.
-
 ## Qué hay en cada carpeta
 
 | Carpeta o archivo | Qué hay |

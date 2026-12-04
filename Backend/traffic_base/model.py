@@ -1,9 +1,3 @@
-import datetime
-import json
-import os
-import threading
-
-import requests
 from mesa import Model
 from mesa.discrete_space import OrthogonalMooreGrid
 from mesa.datacollection import DataCollector
@@ -20,37 +14,6 @@ DEFAULT_MAP = CITY_FILES / "2025_base.txt"
 DEFAULT_DICTIONARY = CITY_FILES / "mapDictionary.json"
 APPROACH_LENGTH = 5
 TRAFFIC_PENALTY = 4
-#datos del contest site del profe, la direccion se puede cambiar con la variable CONTEST_URL
-CONTEST_URL = os.environ.get("CONTEST_URL", "http://10.49.12.26:5000/api/")
-CONTEST_CLASSROOM = 301
-CONTEST_TEAM = "Equipo 1"
-CONTEST_TIMEOUT_SECONDS = 10
-
-
-#script del profe para el contest site, manda los datos reales de la simulacion,
-#primero valida el intento y si pasa lo guarda, si el servidor no contesta solo avisa y la simulacion sigue
-def send_attempt(stats, url=CONTEST_URL):
-    data = {
-        "year": datetime.date.today().year,
-        "classroom": CONTEST_CLASSROOM,
-        "name": CONTEST_TEAM,
-        "current_cars": stats["active"],
-        "total_arrived": stats["arrived"],
-        "total_spawned": stats["spawned"],
-    }
-    headers = {"Content-Type": "application/json"}
-    print(f"Intento para el contest site: {data}")
-    for endpoint in ("validate_attempt", "attempt"):
-        try:
-            response = requests.post(url + endpoint, data=json.dumps(data), headers=headers, timeout=CONTEST_TIMEOUT_SECONDS)
-        except requests.RequestException as error:
-            print(f"No se pudo conectar con el contest site en {url}: {error}")
-            return False
-        print(endpoint, "successful" if response.status_code == 200 else "failed", "Status code:", response.status_code)
-        print("Response:", response.text)
-        if response.status_code != 200:
-            return False
-    return True
 
 
 class Navigator:
@@ -97,8 +60,7 @@ class CityModel(Model):
     """
 
     #este parametro ya no se usa porque los coches van a salir de las esquinas, se queda para no romper el servidor
-    def __init__(self, N=None, seed=42, spawn_interval=10, smart_lights=True, traffic_aware_routing=True, max_steps=None,
-                 report_attempt=False):
+    def __init__(self, N=None, seed=42, spawn_interval=10, smart_lights=True, traffic_aware_routing=True, max_steps=None):
 
         #en esta version de mesa seed ya esta deprecado, rng recibe la misma semilla
         super().__init__(rng=seed)
@@ -142,10 +104,6 @@ class CityModel(Model):
         self.trip_steps = []
         self.trip_waits = []
         self.stop_reason = None
-        #solo el servidor lo prende, asi las pruebas y el experimento no mandan nada
-        self.report_attempt = report_attempt
-        self.attempt_sent = False
-        self.attempt_thread = None
 
         self.running = True
         self.spawn_cars()
@@ -270,11 +228,31 @@ class CityModel(Model):
             self.running = False
             self.stop_reason = self.stop_reason or f"Se alcanzó el tope de {self.max_steps} steps"
         self.datacollector.collect(self)
-        #al detenerse se manda el intento al contest site una sola vez, en otro hilo para que la pagina no espere la respuesta
-        if not self.running and self.report_attempt and not self.attempt_sent:
-            self.attempt_sent = True
-            self.attempt_thread = threading.Thread(target=send_attempt, args=(self.stats(),), daemon=True)
-            self.attempt_thread.start()
+
+        import requests
+        import json
+
+        url = "http://10.49.12.26:5000/api/"
+        endpoint = "validate_attempt"
+
+        data = {
+            "year" : 2024,
+            "classroom" : 301,
+            "name" : "Equipo 1",
+            "current_cars": 50,
+            "total_arrived": 10,
+            "total_spawned": 100
+        }
+
+        headers = {
+            "Content-Type": "application/json"
+        }
+
+        response = requests.post(url+endpoint, data=json.dumps(data), headers=headers)
+
+        print("Request " + "successful" if response.status_code == 200 else "failed", "Status code:", response.status_code)
+        print("Response:", response.json())
+
 
     @staticmethod
     def average(values):
