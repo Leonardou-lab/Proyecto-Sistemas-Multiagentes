@@ -236,9 +236,9 @@ class CityModel(Model):
         endpoint = "validate_attempt"
 
         data = {
-            "year" : 2024,
-            "classroom" : 301,
-            "name" : "Equipo 1",
+            "year" : 2026,
+            "classroom" : 322,
+            "name" : "LEO Y GONZ",
             "current_cars": 50,
             "total_arrived": 10,
             "total_spawned": 100
