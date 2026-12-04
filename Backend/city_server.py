@@ -12,9 +12,11 @@ from flask_cors import CORS
 from traffic_base.model import CityModel
 
 app = Flask("Traffic simulation")
-CORS(app, origins=["http://localhost:5173", "http://127.0.0.1:5173"])
+CORS(app, origins=["http://localhost:5173", "http://127.0.0.1:5173/api"])
 
 model = None
+# solo se prende al correr este archivo, asi las pruebas no le mandan nada al contest site
+REPORT_ATTEMPTS = False
 # para que dos peticiones no muevan el modelo al mismo tiempo
 model_lock = Lock()
 
@@ -67,7 +69,7 @@ def init_model():
     except (TypeError, ValueError):
         return jsonify({"message": "Parámetros inválidos"}), 400
     with model_lock:
-        model = CityModel(**options)
+        model = CityModel(**options, report_attempt=REPORT_ATTEMPTS)
     return jsonify({"message": "Modelo creado", "width": model.width, "height": model.height, "options": options})
 
 
@@ -155,6 +157,7 @@ def get_stats():
         return jsonify(model.stats())
 
 if __name__ == "__main__":
+    REPORT_ATTEMPTS = True
     host = os.environ.get("FLASK_HOST", "localhost")
     port = int(os.environ.get("FLASK_PORT", "8585"))
     debug = os.environ.get("FLASK_DEBUG", "false").lower() in ("1", "true", "yes")
