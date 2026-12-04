@@ -88,7 +88,7 @@ class ServerTest(unittest.TestCase):
             data = self.client.get("/update").get_json()
             self.assertEqual(data["currentStep"], step)
             self.assertTrue(data["running"])
-        self.assertEqual(len(data["cars"]), len(model.cars))
+        self.assertEqual(len(data["cars"]), len(model.cars()))
         self.assertEqual(len({car["id"] for car in data["cars"]}), len(data["cars"]))
         for car in data["cars"]:
             self.assertIsInstance(car["id"], str)
@@ -96,7 +96,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(car["direction"], model.layout.roads[(car["x"], car["z"])])
             self.assertIn((car["destination"]["x"], car["destination"]["z"]), model.layout.destinations)
         self.assertEqual(len(data["lights"]), 24)
-        states = {group.group_id: group.state.value for group in model.groups}
+        states = {group.group_id: group.state for group in model.groups}
         self.assertEqual({light["id"]: light["state"] for light in data["lights"]}, states)
 
     def test_each_car_points_the_way_of_its_street(self):

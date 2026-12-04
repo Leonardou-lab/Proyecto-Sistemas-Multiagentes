@@ -1,8 +1,6 @@
 #experimento, semaforos fijos contra inteligentes
 #se corre desde Backend/ con: python experiments.py
 #guarda la tabla en docs/resultados.md y las graficas en docs/img/
-from __future__ import annotations
-
 import argparse
 from pathlib import Path
 
@@ -28,7 +26,7 @@ def run_once(seed, interval, smart, steps, heat=None):
         model.step()
         if heat is not None:
             #cada coche detenido suma 1 en su celda, la fila del mapa se invierte para que se vea como el archivo
-            for car in model.cars:
+            for car in model.cars():
                 if car.state != CarState.DRIVING:
                     x, y = car.position
                     heat[model.height - 1 - y, x] += 1

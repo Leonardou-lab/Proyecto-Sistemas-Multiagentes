@@ -254,7 +254,7 @@ class NavigationTest(unittest.TestCase):
 
     def test_cars_reach_their_destination_and_leave(self):
         model = CityModel(seed=1)
-        first_cars = list(model.cars)
+        first_cars = list(model.cars())
         for _ in range(300):
             model.step()
         self.assertGreater(model.arrived, 0)
@@ -263,15 +263,15 @@ class NavigationTest(unittest.TestCase):
         self.assertTrue(arrived)
         for car in arrived:
             self.assertIsNone(car.cell)
-            self.assertNotIn(car, model.cars)
+            self.assertNotIn(car, model.cars())
 
     def test_cars_never_share_a_cell_and_only_move_along_the_graph(self):
         for seed in (1, 2, 3):
             model = CityModel(seed=seed, spawn_interval=2)
             for _ in range(200):
-                before = {car.unique_id: car.position for car in model.cars}
+                before = {car.unique_id: car.position for car in model.cars()}
                 model.step()
-                for car in model.cars:
+                for car in model.cars():
                     self.assertIs(model.occupancy[car.position], car, f"semilla {seed}")
                     old = before.get(car.unique_id)
                     if old is not None and old != car.position:

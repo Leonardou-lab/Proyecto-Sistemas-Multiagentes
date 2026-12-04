@@ -14,6 +14,8 @@ DEFAULT_MAP = CITY_FILES / "2025_base.txt"
 DEFAULT_DICTIONARY = CITY_FILES / "mapDictionary.json"
 APPROACH_LENGTH = 5
 TRAFFIC_PENALTY = 4
+#solo el servidor lo prende, asi las pruebas y el experimento no mandan nada
+SEND_ATTEMPT = False
 
 
 class Navigator:
@@ -21,8 +23,7 @@ class Navigator:
         self.graph = graph
         self.model = model
 
-    @staticmethod
-    def _manhattan(a, b):
+    def _manhattan(self, a, b):
         return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
     #busca la ruta mas barata con a*, la distancia manhattan le dice que tan lejos queda la meta
@@ -167,7 +168,6 @@ class CityModel(Model):
     def light_at(self, coord):
         return self.lights_by_cell.get(coord)
 
-    @property
     def cars(self):
         return list(self.occupancy.values())
 
@@ -208,7 +208,7 @@ class CityModel(Model):
         for controller in self.controllers:
             controller.step()
         #despues se mueven los coches, en orden al azar
-        cars = self.cars
+        cars = self.cars()
         self.random.shuffle(cars)
         for car in cars:
             car.acted = False
@@ -229,6 +229,11 @@ class CityModel(Model):
             self.stop_reason = self.stop_reason or f"Se alcanzó el tope de {self.max_steps} steps"
         self.datacollector.collect(self)
 
+        #manda una sola vez, cuando la simulacion se detiene
+        if self.running or not SEND_ATTEMPT:
+            return
+        stats = self.stats()
+
         import requests
         import json
 
@@ -239,30 +244,36 @@ class CityModel(Model):
             "year" : 2026,
             "classroom" : 322,
             "name" : "LEO Y GONZ",
-            "current_cars": 50,
-            "total_arrived": 10,
-            "total_spawned": 100
+            #"current_cars": 50,
+            #"total_arrived": 10,
+            #"total_spawned": 100
+            "current_cars": stats["active"],
+            "total_arrived": stats["arrived"],
+            "total_spawned": stats["spawned"]
         }
 
         headers = {
             "Content-Type": "application/json"
         }
 
-        response = requests.post(url+endpoint, data=json.dumps(data), headers=headers)
+        #si no hay conexion no hace nada
+        try:
+            response = requests.post(url+endpoint, data=json.dumps(data), headers=headers, timeout=5)
+        except requests.RequestException:
+            return
 
         print("Request " + "successful" if response.status_code == 200 else "failed", "Status code:", response.status_code)
         print("Response:", response.json())
 
 
-    @staticmethod
-    def average(values):
+    def average(self, values):
         return round(sum(values) / len(values), 2) if values else 0.0
 
     def cars_waiting(self):
         return sum(1 for car in self.occupancy.values() if car.state != CarState.DRIVING)
 
     def stats(self):
-        cars = self.cars
+        cars = self.cars()
         return {
             "step": self.steps,
             "running": self.running,

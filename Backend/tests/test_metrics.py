@@ -51,7 +51,7 @@ class MetricsTest(unittest.TestCase):
         for _ in range(150):
             model.step()
         stats = model.stats()
-        cars = model.cars
+        cars = model.cars()
         self.assertEqual(stats["step"], model.steps)
         self.assertEqual(stats["spawned"], model.spawned)
         self.assertEqual(stats["arrived"], model.arrived)

@@ -1,10 +1,5 @@
-from dataclasses import dataclass
-from enum import Enum
-
 from mesa import Agent
 from mesa.discrete_space import CellAgent, FixedAgent
-
-from .city_map import Coord
 
 # steps que dura el amarillo
 YELLOW_STEPS = 2
@@ -14,23 +9,23 @@ MIN_GREEN_STEPS = 3
 LANE_CHANGE_AFTER = 1
 REROUTE_AFTER = 4
 
-class CarState(str, Enum):
+class CarState:
     DRIVING = "driving"
     WAITING_LIGHT = "waiting_light"
     WAITING_CAR = "waiting_car"
     WAITING_CROSSING = "waiting_crossing"
     ARRIVED = "arrived"
 
-@dataclass(frozen=True)
 class Perception:
-    position: Coord
-    next_cell: "Coord | None"
-    next_is_destination: bool
-    car_ahead: "Car | None"
-    light_ahead: "TrafficLight | None"
-    light_here: "TrafficLight | None"
-    next_is_crossing: bool
-    car_after_crossing: "Car | None"
+    def __init__(self, position, next_cell, next_is_destination, car_ahead, light_ahead, light_here, next_is_crossing, car_after_crossing):
+        self.position = position
+        self.next_cell = next_cell
+        self.next_is_destination = next_is_destination
+        self.car_ahead = car_ahead
+        self.light_ahead = light_ahead
+        self.light_here = light_here
+        self.next_is_crossing = next_is_crossing
+        self.car_after_crossing = car_after_crossing
 
 class Car(CellAgent):
     """
@@ -47,6 +42,7 @@ class Car(CellAgent):
         """
         super().__init__(model)
         self.cell = cell
+        self.position = cell.coordinate
         self.destination = destination
         self.direction = model.layout.roads.get(cell.coordinate)
         self.path = []
@@ -58,10 +54,6 @@ class Car(CellAgent):
         self.lane_changes = 0
         self.reroutes = 0
         self.plan_route(avoid_traffic=model.traffic_aware_routing)
-
-    @property
-    def position(self):
-        return self.cell.coordinate
 
     def plan_route(self, avoid_traffic=False):
         path = self.model.navigator.route(self.position, self.destination, avoid_traffic)
@@ -111,8 +103,7 @@ class Car(CellAgent):
         return True
 
     # si el de enfrente (o el de despues del cruce) todavia no se mueve, mejor esperar a ver que hace
-    @staticmethod
-    def _blocked_by_pending_car(p):
+    def _blocked_by_pending_car(self, p):
         return any(car is not None and not car.acted for car in (p.car_ahead, p.car_after_crossing))
 
     # capa 0: si lo que sigue es su destino y esta libre, entra
@@ -222,11 +213,12 @@ class Car(CellAgent):
     def _move_to(self, coord):
         self.model.move_car(self, self.position, coord)
         self.cell = self.model.grid[coord]
+        self.position = coord
         # al entrar al destino ya no hay calle, se queda con la direccion que traia
         self.direction = self.model.layout.roads.get(coord, self.direction)
 
-class LightState(str, Enum):
-    """Colores del semaforo. Hereda de str para poder mandarlo directo en el JSON."""
+class LightState:
+    """Colores del semaforo. Son texto para poder mandarlos directo en el JSON."""
     GREEN = "green"
     YELLOW = "yellow"
     RED = "red"
@@ -251,26 +243,21 @@ class TrafficLight(FixedAgent):
         self.group_id = group_id
         self.state = LightState.RED
 
-@dataclass
 class LightGroup:
     """
     Semaforos pegados que controlan la misma entrada al cruce (por ejemplo los dos
     carriles de "SS"). Siempre tienen el mismo color.
     """
-    group_id: int
-    lights: list[TrafficLight]
-    green_steps: int    # lo que dura el verde, s = 7 y S = 15
-    approach: list[Coord]    # celdas donde se hace la fila
+    def __init__(self, group_id, lights, green_steps, approach):
+        self.group_id = group_id
+        self.lights = lights
+        self.green_steps = green_steps    # lo que dura el verde, s = 7 y S = 15
+        self.approach = approach    # celdas donde se hace la fila
+        self.direction = lights[0].direction
+        self.state = lights[0].state
 
-    @property
-    def direction(self) -> str:
-        return self.lights[0].direction
-
-    @property
-    def state(self) -> LightState:
-        return self.lights[0].state
-
-    def set_state(self, state: LightState) -> None:
+    def set_state(self, state):
+        self.state = state
         for light in self.lights:
             light.state = state
 
@@ -291,8 +278,7 @@ class IntersectionController(Agent):
         self.timer = 0                          # steps desde el ultimo cambio
         self._apply()
 
-    @staticmethod
-    def _build_phases(groups: list[LightGroup]) -> list[list[LightGroup]]:
+    def _build_phases(self, groups: list[LightGroup]) -> list[list[LightGroup]]:
         horizontal = [group for group in groups if group.direction in ("Left", "Right")]
         vertical = [group for group in groups if group.direction in ("Up", "Down")]
         # si el cruce solo tiene un eje queda una sola fase

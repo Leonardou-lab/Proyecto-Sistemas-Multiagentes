@@ -1,9 +1,6 @@
 #hace la lectura del mapa de la ciudad y cnvención de coordenadas 
 
-from __future__ import annotations
-
 import json
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import networkx as nx
@@ -42,19 +39,19 @@ def perpendiculars(direction: str) -> tuple[Coord, Coord]:
     return (-dy, dx), (dy, -dx)
 
 
-@dataclass
 class CityLayout:
 
-    width: int
-    height: int
-    roads: dict[Coord, str] = field(default_factory=dict)      #calle -> direccion
-    lights: dict[Coord, str] = field(default_factory=dict)     #semforo -> símbolo S/s
-    light_times: dict[str, int] = field(default_factory=dict)  #símbolo -> steps de verde
-    obstacles: set[Coord] = field(default_factory=set)
-    destinations: set[Coord] = field(default_factory=set)
+    def __init__(self, width: int, height: int):
+        self.width = width
+        self.height = height
+        self.roads = {}      #calle -> direccion
+        self.lights = {}     #semforo -> símbolo S/s
+        self.light_times = {}  #símbolo -> steps de verde
+        self.obstacles = set()
+        self.destinations = set()
+        self.spawn_points = []
 
-    @property
-    def spawn_points(self) -> list[Coord]:
+    def find_spawn_points(self) -> list[Coord]:
         corners = [
             (0, 0),
             (self.width - 1, 0),
@@ -97,6 +94,7 @@ def load_layout(map_path: str | Path, dictionary_path: str | Path) -> CityLayout
             
 
     _infer_light_directions(layout)
+    layout.spawn_points = layout.find_spawn_points()
     return layout
 
 

@@ -90,7 +90,6 @@ docker compose run --rm backend python -m unittest discover -s tests -t .
 
 ## Documentos
 
-- [Informe](docs/informe.md)
 - [Resultados del experimento](docs/resultados.md)
 - [Video de la simulación](docs/video/simulacion-movilidad-urbana.mp4)
 

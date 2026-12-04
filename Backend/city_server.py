@@ -48,15 +48,15 @@ def cars_payload():
             "x": car.position[0],
             "z": car.position[1],
             "direction": car.direction,
-            "state": car.state.value,
+            "state": car.state,
             "destination": {"x": car.destination[0], "z": car.destination[1]},
         }
-        for car in model.cars
+        for car in model.cars()
     ]
 
 
 def lights_payload():
-    return [{"id": group.group_id, "state": group.state.value} for group in model.groups]
+    return [{"id": group.group_id, "state": group.state} for group in model.groups]
 
 
 @app.route("/init", methods=["POST"])
@@ -107,7 +107,7 @@ def get_city():
                 "id": group.group_id,
                 "direction": group.direction,
                 "cells": [{"x": light.cell.coordinate[0], "z": light.cell.coordinate[1]} for light in group.lights],
-                "state": group.state.value,
+                "state": group.state,
             }
             for group in model.groups
         ],
@@ -155,7 +155,9 @@ def get_stats():
         return jsonify(model.stats())
 
 if __name__ == "__main__":
-    host = os.environ.get("FLASK_HOST", "localhost")
+    import traffic_base.model
+    traffic_base.model.SEND_ATTEMPT = True
+    host =os.environ.get("FLASK_HOST", "localhost")
     port = int(os.environ.get("FLASK_PORT", "8585"))
     debug = os.environ.get("FLASK_DEBUG", "false").lower() in ("1", "true", "yes")
     app.run(host=host, port=port, debug=debug)

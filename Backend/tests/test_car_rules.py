@@ -39,10 +39,10 @@ def set_light(model: CityModel, cell: tuple, state: LightState) -> None:
 def run_and_check(test: unittest.TestCase, model: CityModel, steps: int) -> None:
     """Corre el modelo y revisa las reglas del reto despues de cada step."""
     for _ in range(steps):
-        before = {car.unique_id: car.position for car in model.cars}
+        before = {car.unique_id: car.position for car in model.cars()}
         model.step()
-        test.assertEqual(sorted(model.occupancy), sorted(car.position for car in model.cars))
-        for car in model.cars:
+        test.assertEqual(sorted(model.occupancy), sorted(car.position for car in model.cars()))
+        for car in model.cars():
             test.assertIs(model.occupancy[car.position], car, "dos coches en la misma celda")
             old = before.get(car.unique_id)
             if old is None or old == car.position:
@@ -50,7 +50,7 @@ def run_and_check(test: unittest.TestCase, model: CityModel, steps: int) -> None
             test.assertTrue(model.graph.has_edge(old, car.position), f"movimiento ilegal {old} -> {car.position}")
             entered = model.light_at(car.position)
             if entered is not None:
-                test.assertEqual(entered.state, GREEN, f"entro en {entered.state.value} a {car.position}")
+                test.assertEqual(entered.state, GREEN, f"entro en {entered.state} a {car.position}")
             left = model.light_at(old)
             if left is not None and entered is None:
                 test.assertNotEqual(left.state, RED, f"salio con rojo de {old}")
@@ -72,7 +72,7 @@ class CarLayersTest(unittest.TestCase):
         for state in (RED, YELLOW):
             set_light(model, (15, 32), state)
             act(car)
-            self.assertEqual(car.position, (15, 31), state.value)
+            self.assertEqual(car.position, (15, 31), state)
             self.assertEqual(car.state, CarState.WAITING_LIGHT)
         set_light(model, (15, 32), GREEN)
         act(car)
@@ -85,7 +85,7 @@ class CarLayersTest(unittest.TestCase):
             car = place(model, (15, 32), (3, 10))
             set_light(model, (15, 32), state)
             act(car)
-            self.assertEqual(car.position != (15, 32), leaves, state.value)
+            self.assertEqual(car.position != (15, 32), leaves, state)
 
     def test_stops_behind_another_car(self):
         model = empty_city()
@@ -191,7 +191,7 @@ class ActivationTest(unittest.TestCase):
         model = CityModel(seed=1, spawn_interval=2)
         for _ in range(20):
             model.step()
-        listed = [car.unique_id for car in model.cars]
+        listed = [car.unique_id for car in model.cars()]
         first_tries = []
         real_step = Car.step
 
@@ -211,9 +211,9 @@ class ActivationTest(unittest.TestCase):
     def test_each_car_acts_once_per_step(self):
         model = CityModel(seed=1, spawn_interval=2)
         for _ in range(200):
-            ages = {car.unique_id: car.age for car in model.cars}
+            ages = {car.unique_id: car.age for car in model.cars()}
             model.step()
-            for car in model.cars:
+            for car in model.cars():
                 if car.unique_id in ages:
                     self.assertEqual(car.age, ages[car.unique_id] + 1)
 
@@ -299,8 +299,8 @@ class FluidityTest(unittest.TestCase):
         lane_changes = reroutes = 0
         for _ in range(300):
             model.step()
-            lane_changes = max(lane_changes, sum(car.lane_changes for car in model.cars))
-            reroutes = max(reroutes, sum(car.reroutes for car in model.cars))
+            lane_changes = max(lane_changes, sum(car.lane_changes for car in model.cars()))
+            reroutes = max(reroutes, sum(car.reroutes for car in model.cars()))
         self.assertGreater(lane_changes, 0)
         self.assertGreater(reroutes, 0)
 
